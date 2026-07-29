@@ -410,24 +410,24 @@ export default function KnowledgeBaseView() {
   const categoriesList = ['All', 'Fire Safety', 'Plumbing & Water', 'Structure & Attic', 'Electrical Standards', 'Inspection Procedures'];
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
+    <div className="space-y-6 max-w-7xl mx-auto w-full min-w-0">
       {/* Knowledge Base Header / Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center gap-4">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center gap-4 min-w-0">
           <div className="p-3.5 bg-blue-50 text-[#00288e] rounded-xl shrink-0">
             <Database className="w-6 h-6" />
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-2xl font-black text-slate-900">{DEFAULT_ARTICLES.length + documents.length}</p>
             <p className="text-xs text-slate-500 font-bold uppercase tracking-wider">Total Guidelines</p>
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center gap-4">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center gap-4 min-w-0">
           <div className="p-3.5 bg-emerald-50 text-emerald-600 rounded-xl shrink-0">
             <Hash className="w-6 h-6" />
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-2xl font-black text-slate-900">
               {DEFAULT_ARTICLES.length * 3 + documents.reduce((acc, doc) => acc + doc.chunkCount, 0)}
             </p>
@@ -435,11 +435,11 @@ export default function KnowledgeBaseView() {
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center gap-4">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center gap-4 min-w-0">
           <div className="p-3.5 bg-indigo-50 text-indigo-600 rounded-xl shrink-0">
             <Sparkles className="w-6 h-6" />
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-2xl font-black text-slate-900">
               {documents.filter(d => d.summary).length} / {documents.length || 1}
             </p>
@@ -447,54 +447,54 @@ export default function KnowledgeBaseView() {
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center gap-4">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center gap-4 min-w-0">
           <div className="p-3.5 bg-amber-50 text-amber-600 rounded-xl shrink-0">
             <BookOpen className="w-6 h-6" />
           </div>
-          <div>
-            <p className="text-2xl font-black text-slate-900">Austin Standards</p>
+          <div className="min-w-0">
+            <p className="text-2xl font-black text-slate-900 truncate">Austin Standards</p>
             <p className="text-xs text-slate-500 font-bold uppercase tracking-wider">Categorized Catalog</p>
           </div>
         </div>
       </div>
 
       {/* Main Tab Controls & Navigation */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-white border border-slate-200 p-4 rounded-2xl shadow-xs">
-        <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200 w-full sm:w-auto">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-white border border-slate-200 p-4 rounded-2xl shadow-xs">
+        <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200 w-full lg:w-auto min-w-0">
           <button
             onClick={() => setActiveTab('browse')}
-            className={`flex-1 sm:flex-initial px-5 py-2.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            className={`flex-1 lg:flex-initial min-w-0 px-3 sm:px-5 py-2.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer ${
               activeTab === 'browse' ? 'bg-white text-[#00288e] shadow-xs' : 'text-slate-500 hover:text-slate-800'
             }`}
           >
-            <BookOpen className="w-4 h-4" />
-            <span>Browse Library</span>
+            <BookOpen className="w-4 h-4 shrink-0" />
+            <span className="truncate">Browse Library</span>
           </button>
           
           <button
             onClick={() => setActiveTab('upload')}
-            className={`flex-1 sm:flex-initial px-5 py-2.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            className={`flex-1 lg:flex-initial min-w-0 px-3 sm:px-5 py-2.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer ${
               activeTab === 'upload' ? 'bg-white text-[#00288e] shadow-xs' : 'text-slate-500 hover:text-slate-800'
             }`}
           >
-            <Upload className="w-4 h-4" />
-            <span>Ingest Files</span>
+            <Upload className="w-4 h-4 shrink-0" />
+            <span className="truncate">Ingest Files</span>
           </button>
           
           <button
             onClick={() => setActiveTab('chat')}
-            className={`flex-1 sm:flex-initial px-5 py-2.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            className={`flex-1 lg:flex-initial min-w-0 px-3 sm:px-5 py-2.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer ${
               activeTab === 'chat' ? 'bg-white text-[#00288e] shadow-xs' : 'text-slate-500 hover:text-slate-800'
             }`}
           >
-            <MessageSquare className="w-4 h-4" />
-            <span>AI Compliance Chat</span>
+            <MessageSquare className="w-4 h-4 shrink-0" />
+            <span className="truncate">AI Compliance Chat</span>
           </button>
         </div>
 
         {/* Global Search Bar (Only shown on Browse or Upload tabs) */}
         {activeTab !== 'chat' && (
-          <div className="relative w-full sm:w-80">
+          <div className="relative w-full lg:w-80 lg:shrink-0">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -516,11 +516,11 @@ export default function KnowledgeBaseView() {
       </div>
 
       {/* Dynamic Tab Panel Content */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 min-w-0">
         
         {/* TAB 1: BROWSE LIBRARY HUB */}
         {activeTab === 'browse' && (
-          <div className="lg:col-span-12 space-y-6 animate-fade-in">
+          <div className="lg:col-span-12 space-y-6 animate-fade-in min-w-0">
             {/* Category Filter Pills */}
             <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-thin">
               {categoriesList.map((cat) => (
@@ -650,7 +650,7 @@ export default function KnowledgeBaseView() {
         {activeTab === 'upload' && (
           <>
             {/* Left Side: Upload Dropzone & List */}
-            <div className="lg:col-span-5 space-y-6 animate-fade-in">
+            <div className="lg:col-span-5 space-y-6 animate-fade-in min-w-0">
               <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
                 <div>
                   <h3 className="text-base font-black text-slate-900">Ingest New Regulations</h3>
@@ -763,7 +763,7 @@ export default function KnowledgeBaseView() {
             </div>
 
             {/* Right Side: Active Inspector details */}
-            <div className="lg:col-span-7 space-y-6 animate-fade-in">
+            <div className="lg:col-span-7 space-y-6 animate-fade-in min-w-0">
               {selectedDoc ? (
                 <div className="bg-white border border-[#00288e]/20 rounded-2xl p-5 shadow-sm space-y-4">
                   <div className="flex items-start justify-between border-b border-slate-100 pb-3">
@@ -865,7 +865,7 @@ export default function KnowledgeBaseView() {
 
         {/* TAB 3: INTERACTIVE AI CHAT & Q&A CONSOLE */}
         {activeTab === 'chat' && (
-          <div className="lg:col-span-12 animate-fade-in">
+          <div className="lg:col-span-12 animate-fade-in min-w-0">
             <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden flex flex-col h-[550px]">
               {/* Console Header */}
               <div className="bg-slate-50 px-5 py-4 border-b border-slate-200 flex items-center justify-between">
@@ -886,13 +886,13 @@ export default function KnowledgeBaseView() {
                     className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
                     <div
-                      className={`max-w-[85%] rounded-2xl p-4 text-xs leading-relaxed space-y-3 ${
+                      className={`max-w-[85%] rounded-2xl p-4 text-xs leading-relaxed space-y-3 min-w-0 ${
                         msg.role === 'user'
                           ? 'bg-[#00288e] text-white font-medium rounded-tr-none'
                           : 'bg-white border border-slate-200 text-slate-800 rounded-tl-none shadow-xs'
                       }`}
                     >
-                      <p className="whitespace-pre-wrap">{msg.text}</p>
+                      <p className="whitespace-pre-wrap break-words">{msg.text}</p>
 
                       {/* Grounded Citation Sources */}
                       {msg.role === 'assistant' && msg.sources && msg.sources.length > 0 && (

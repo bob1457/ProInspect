@@ -1,0 +1,30 @@
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    environment:
+      # No auth enforced in dev — add MONGO_INITDB_ROOT_USERNAME/PASSWORD for prod
+      MONGO_INITDB_DATABASE: proinspect
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      MONGODB_URL: mongodb://mongo:27017
+      MONGODB_DB_NAME: proinspect
+      APP_ENV: development
+      # Add the running frontend origin if you start the Node dev server separately
+      CORS_ORIGINS: http://localhost:3001
+    depends_on:
+      - mongo
+
+volumes:
+  mongo_data:

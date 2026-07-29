@@ -96,7 +96,7 @@ html.dark, .dark {
   background-color: #1e3a8a/30 !important;
 }
 
-.dark .bg-[#fbf8ff] {
+.dark .bg-\[#fbf8ff\] {
   background-color: #030712 !important;
 }
 
@@ -141,7 +141,7 @@ html.dark, .dark {
   color: #f8fafc !important;
 }
 
-.dark .text-[#00288e] {
+.dark .text-\[\#00288e\] {
   color: #60a5fa !important; /* Vivid accessible blue */
 }
 
@@ -175,8 +175,8 @@ html.dark, .dark {
   color: #60a5fa !important;
 }
 
-.dark .bg-[#dde1ff],
-.dark .bg-[#dde1ff]\/60 {
+.dark .bg-\[#dde1ff\],
+.dark .bg-\[#dde1ff\]\/60 {
   background-color: #1e293b !important;
   color: #60a5fa !important;
 }

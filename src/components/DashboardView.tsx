@@ -70,7 +70,13 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
   
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
     if (typeof window !== 'undefined') {
-      return window.innerWidth >= 768 && window.innerWidth < 1024;
+      const w = window.innerWidth;
+      const isPortrait = window.matchMedia('(orientation: portrait)').matches;
+      // Default to the mini sidebar on tablets (esp. portrait) so content fits
+      // without a horizontal scrollbar. Full desktops (>= 1280px) stay expanded.
+      if (w >= 768 && w < 1280) return true;
+      if (isPortrait && w < 1280) return true;
+      return false;
     }
     return false;
   });
@@ -242,6 +248,21 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
   const [isListening, setIsListening] = useState<boolean>(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
   const recognitionRef = useRef<any>(null);
+
+  // Re-apply the mini-sidebar default when the device rotates into portrait
+  // (or narrows to a tablet width). Users can still expand it manually afterwards.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const portraitQuery = window.matchMedia('(orientation: portrait)');
+    const handleOrientation = () => {
+      const w = window.innerWidth;
+      if (portraitQuery.matches && w >= 768 && w < 1280) {
+        setIsSidebarCollapsed(true);
+      }
+    };
+    portraitQuery.addEventListener('change', handleOrientation);
+    return () => portraitQuery.removeEventListener('change', handleOrientation);
+  }, []);
 
   useEffect(() => {
     // Check for web speech API support
@@ -1376,7 +1397,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
         ) : (
           <button 
             onClick={() => setShowAddInspectionModal(true)}
-            className="bg-[#00288e] hover:bg-[#1e40af] text-white text-sm font-semibold h-11 rounded-xl flex items-center justify-center gap-2 px-6 shadow-md transition-all active:scale-[0.98]"
+            className="bg-[#00288e] hover:bg-[#1e40af] text-white text-sm font-semibold h-11 rounded-xl flex items-center justify-center gap-2 px-6 py-2 shadow-md transition-all active:scale-[0.98]"
           >
             <Plus className="w-4 h-4" />
             New Inspection
@@ -1405,8 +1426,8 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
       </aside>
 
       {/* Main Content Area */}
-      <main className={`flex-1 transition-all duration-300 ease-in-out pt-14 md:pt-0 pb-20 md:pb-8 px-4 md:px-10 lg:px-12 ${isSidebarCollapsed ? 'md:ml-[76px]' : 'md:ml-[300px]'}`}>
-        <div className="max-w-5xl mx-auto py-8">
+      <main className={`flex-1 min-w-0 w-full max-w-full overflow-x-hidden transition-all duration-300 ease-in-out pt-14 md:pt-0 pb-20 md:pb-8 px-4 sm:px-6 md:px-6 lg:px-10 xl:px-12 ${isSidebarCollapsed ? 'md:ml-[76px]' : 'md:ml-[300px]'}`}>
+        <div className="max-w-5xl mx-auto py-8 min-w-0 w-full">
           
           {/* Desktop Header / Top-bar with Sidebar Collapse/Expand Toggle */}
           <div className="hidden md:flex items-center justify-between pb-6 mb-6 border-b border-slate-200">
@@ -1905,7 +1926,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                     <div className="flex flex-col md:flex-row gap-8 items-start">
                       {/* Avatar Frame */}
                       <div className="flex flex-col items-center gap-3 shrink-0 mx-auto md:mx-0">
-                        <div className="w-24 h-24 rounded-2xl overflow-hidden bg-slate-100 border-2 border-slate-200 relative group cursor-pointer">
+                        <div className="w-24 h-24 rounded-full overflow-hidden bg-slate-100 border-2 border-slate-200 relative group cursor-pointer">
                           <img 
                             src="https://lh3.googleusercontent.com/aida-public/AB6AXuBAbo2K_N_Ec9ACPbwE3mhSiczHJ-PbLOLj7N8ofTbVJesncyYu0cZuImuj3f1clu6Xyo-LWwUD_WOuLF1BxNvsNdPOS-4viE8LbpjT0zC3d_w_ojX1L72O7HjTS_Npz72QrlgBTdtG3Sl3XqWTdDUS2rb9B0Fbnr-oG6VMUEykZ-T0Mu1hdHr7p_7_z8Ij-pwuGDWp72kx73sELA0X8mnsSH77V8eCpFchbjNcRbtkzGjKpV-wGFTaZ2NpvBoAk8G1yYJ60CZ78No" 
                             alt="Personal Portrait" 
@@ -1976,10 +1997,14 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                               onChange={(e) => setEditTimezone(e.target.value)}
                               className="font-medium text-slate-800 p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#dde1ff] focus:border-[#00288e]"
                             >
-                              <option>Central Standard Time (CST)</option>
+                              <option>Atlantic Standard Time (AST)</option>
                               <option>Eastern Standard Time (EST)</option>
-                              <option>Pacific Standard Time (PST)</option>
+                              <option>Central Standard Time (CST)</option>
                               <option>Mountain Standard Time (MST)</option>
+                              <option>Pacific Standard Time (PST)</option>
+                              <option>Alaska Standard Time (AKST)</option>
+                              <option>Hawaii-Aleutian Standard Time (HST)</option>
+                              <option>Newfoundland Standard Time (NST)</option>
                             </select>
                           ) : (
                             <p className="font-medium text-slate-800 p-3 bg-slate-50 rounded-xl text-sm border border-transparent truncate">
@@ -2265,7 +2290,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                     <PenTool className="w-4 h-4" />
                     <span>Notes</span>
                   </button>
-                  <button
+                  {/* <button
                     onClick={() => setInspectionSubTab('others')}
                     className={`px-4 py-2.5 text-sm font-bold rounded-xl whitespace-nowrap transition-all flex items-center gap-2 ${
                       inspectionSubTab === 'others'
@@ -2275,7 +2300,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                   >
                     <AlertTriangle className="w-4 h-4" />
                     <span>Others</span>
-                  </button>
+                  </button> */}
                 </div>
               </div>
 
@@ -2283,7 +2308,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
               {inspectionSubTab === 'records' && (
                 <div className="space-y-8 animate-fade-in">
                   {/* High-level Summary Card Row */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5 animate-fade-in">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 animate-fade-in">
                     {/* Pending Inspections Card */}
                     <div className="bg-white border border-slate-200/80 rounded-2xl p-4 flex items-center gap-4 shadow-sm hover:shadow-md transition-all">
                       <div className="w-12 h-12 bg-blue-50 border border-blue-100 text-[#00288e] rounded-xl flex items-center justify-center shrink-0">
@@ -3085,7 +3110,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
             <p className="text-sm text-slate-500">View properties currently linked to apex state board registry codes.</p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
             <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm text-center space-y-3">
               <div className="w-12 h-12 bg-blue-100 text-[#00288e] rounded-xl flex items-center justify-center mx-auto">
                 <Building className="w-6 h-6" />
