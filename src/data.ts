@@ -1,4 +1,97 @@
-import { PersonalInfo, CredentialItem, InspectionItem, FAQItem } from './types';
+import { PersonalInfo, CredentialItem, InspectionItem, FAQItem, InspectedRoom, ConditionReport, ConditionReportRoom, RoomItem } from './types';
+
+// Standard set of rooms walked through during every property inspection.
+// Since properties don't yet store a configurable room layout, this fixed
+// list is used to populate the "On-Site Progress" checklist for every inspection.
+export const STANDARD_INSPECTION_ROOMS = [
+  'Living Room',
+  'Kitchen',
+  'Dining Room',
+  'Master Bedroom',
+  'Bedroom 2',
+  'Bathroom',
+  'Exterior',
+];
+
+export const getStandardRooms = (): InspectedRoom[] =>
+  STANDARD_INSPECTION_ROOMS.map(name => ({
+    id: `room-${name.toLowerCase().replace(/\s+/g, '-')}`,
+    name,
+    completed: false,
+  }));
+
+// RTB-27 style "Move-In/Move-Out Condition Report" room + item template.
+// Each room section is lettered (J-V) with its own checklist of items, each
+// item tracking a condition independently for the move-in AND move-out passes.
+export const RTB27_ROOM_TEMPLATE: { id: string; name: string; items: string[] }[] = [
+  { id: 'J', name: 'Entry', items: ['Walls and Trim', 'Ceilings', 'Closets', 'Lighting Fixtures', 'Windows, Coverings & Screens', 'Electrical Outlets', 'Floor / Carpets'] },
+  { id: 'K', name: 'Kitchen', items: ['Walls and Trim', 'Ceilings', 'Cupboards / Drawers', 'Counter Tops', 'Sink & Plumbing', 'Stove / Oven', 'Refrigerator', 'Dishwasher', 'Flooring', 'Lighting Fixtures', 'Windows, Coverings & Screens', 'Electrical Outlets'] },
+  { id: 'L', name: 'Living Room', items: ['Walls and Trim', 'Ceilings', 'Closets', 'Lighting Fixtures', 'Windows, Coverings & Screens', 'Electrical Outlets', 'Floor / Carpets', 'Fireplace'] },
+  { id: 'M', name: 'Dining Room', items: ['Walls and Trim', 'Ceilings', 'Lighting Fixtures', 'Windows, Coverings & Screens', 'Electrical Outlets', 'Floor / Carpets'] },
+  { id: 'N', name: 'Stairwell and Hall', items: ['Walls and Trim', 'Ceilings', 'Handrails', 'Lighting Fixtures', 'Floor / Carpets', 'Smoke Detector'] },
+  { id: 'O', name: 'Main Bathroom', items: ['Walls and Trim', 'Ceilings', 'Sink & Vanity', 'Toilet', 'Tub / Shower', 'Exhaust Fan', 'Lighting Fixtures', 'Flooring', 'Electrical Outlets'] },
+  { id: 'P', name: 'Master Bedroom (1)', items: ['Walls and Trim', 'Ceilings', 'Closets', 'Lighting Fixtures', 'Windows, Coverings & Screens', 'Electrical Outlets', 'Floor / Carpets'] },
+  { id: 'Q', name: 'Bedroom (2)', items: ['Walls and Trim', 'Ceilings', 'Closets', 'Lighting Fixtures', 'Windows, Coverings & Screens', 'Electrical Outlets', 'Floor / Carpets'] },
+  { id: 'R', name: 'Exterior', items: ['Siding / Paint', 'Windows / Screens', 'Doors / Locks', 'Deck / Patio', 'Yard / Landscaping', 'Fencing', 'Exterior Lighting'] },
+  { id: 'S', name: 'Utility Room', items: ['Washer', 'Dryer', 'Sink', 'Shelving', 'Lighting Fixtures', 'Electrical Outlets'] },
+  { id: 'T', name: 'Garage or Parking Area', items: ['Door / Opener', 'Walls', 'Floor', 'Lighting Fixtures', 'Electrical Outlets'] },
+  { id: 'U', name: 'Basement', items: ['Walls and Trim', 'Ceilings', 'Floor', 'Lighting Fixtures', 'Electrical Outlets', 'Sump Pump / Drainage'] },
+  { id: 'V', name: 'Storage', items: ['Shelving', 'Walls', 'Floor', 'Lighting Fixtures', 'Door / Lock'] },
+];
+
+export const getConditionReportRooms = (): ConditionReportRoom[] =>
+  RTB27_ROOM_TEMPLATE.map(room => ({
+    id: room.id,
+    name: room.name,
+    moveInCompleted: false,
+    moveOutCompleted: false,
+    items: room.items.map((label): RoomItem => ({
+      label,
+      moveIn: { comment: '', code: undefined, photos: [] },
+      moveOut: { comment: '', code: undefined, photos: [] },
+    })),
+  }));
+
+const emptyConditionReportAddress = () => ({
+  firstName: '',
+  lastName: '',
+  unit: '',
+  street: '',
+  city: '',
+  province: '',
+  postalCode: '',
+  email: '',
+});
+
+export const createEmptyConditionReport = (unitAddress: string): ConditionReport => ({
+  phase: 'MOVE_IN',
+  landlordNames: [],
+  landlordAddress: emptyConditionReportAddress(),
+  tenantNames: [],
+  unitAddress: { ...emptyConditionReportAddress(), street: unitAddress },
+  dates: {},
+  participants: {},
+  rooms: getConditionReportRooms(),
+  moveInNotes: '',
+  moveOutNotes: '',
+  keysAndControls: [
+    { type: 'Building entrance keys', issuedStart: 0, returnedEnd: 0 },
+    { type: 'Rental unit entrance main locks', issuedStart: 0, returnedEnd: 0 },
+    { type: 'Rental unit deadbolt', issuedStart: 0, returnedEnd: 0 },
+    { type: 'Parking remote control', issuedStart: 0, returnedEnd: 0 },
+  ],
+  repairsStartOfTenancy: [],
+  damageEndOfTenancy: [],
+  agreements: {
+    tenantMoveInDisagreeReason: '',
+    tenantMoveOutDisagreeReason: '',
+    depositDeductions: { securityDeposit: 0, petDeposit: 0, items: [] },
+  },
+  signatures: {},
+  forwardingAddress: emptyConditionReportAddress(),
+  landlordEndOfTenancyAddress: emptyConditionReportAddress(),
+});
+
 
 export const initialProfile: PersonalInfo = {
   fullName: 'Marcus Thompson',
@@ -53,6 +146,12 @@ export const initialInspections: InspectionItem[] = [
       { id: 'sub-1-3', title: 'Inspect roof truss & support columns', completed: true },
       { id: 'sub-1-4', title: 'Test structural concrete moisture levels', completed: true }
     ],
+    rooms: STANDARD_INSPECTION_ROOMS.map((name) => ({
+      id: `room-${name.toLowerCase().replace(/\s+/g, '-')}`,
+      name,
+      completed: true
+    })),
+    progressNotes: 'Full walkthrough complete. All rooms verified with no outstanding access issues. Property manager confirmed all utilities were on during the audit.',
     voiceNotes: [
       {
         id: 'vn-1-1',
@@ -80,6 +179,12 @@ export const initialInspections: InspectionItem[] = [
       { id: 'sub-2-3', title: 'Inspect wall voids near plumbing penetrations', completed: false },
       { id: 'sub-2-4', title: 'Set up moisture monitoring sensors', completed: false }
     ],
+    rooms: STANDARD_INSPECTION_ROOMS.map((name, idx) => ({
+      id: `room-${name.toLowerCase().replace(/\s+/g, '-')}`,
+      name,
+      completed: idx < 3
+    })),
+    progressNotes: 'Kitchen and dining areas cleared. Still need access to the master bedroom closet and rear exterior wall before sign-off.',
     voiceNotes: [
       {
         id: 'vn-2-1',
@@ -99,12 +204,33 @@ export const initialInspections: InspectionItem[] = [
     type: 'Lead-Based Paint',
     clientName: 'Elena Rostova (Summit Ridge HOA)',
     photos: [],
+    rooms: getStandardRooms(),
+    progressNotes: '',
     subtasks: [
       { id: 'sub-3-1', title: 'Calibrate XRF analyzer gun', completed: false },
       { id: 'sub-3-2', title: 'Take core paint samples from window sills', completed: false },
       { id: 'sub-3-3', title: 'Test kitchen trim and cabinet finishes', completed: false },
       { id: 'sub-3-4', title: 'Assess exterior door frame paint layers', completed: false }
     ]
+  },
+  {
+    id: 'insp-4',
+    propertyName: 'Cedar Park Townhomes - Unit 12',
+    address: '215 Cedar Park Ln, Unit 12, Austin, TX',
+    date: 'Jul 05, 2026',
+    inspectorName: 'Marcus Thompson',
+    status: 'IN_PROGRESS',
+    type: 'Move-In/Move-Out Condition Report',
+    clientName: 'Priya Nair (Cedar Park Rentals)',
+    photos: [],
+    conditionReport: (() => {
+      const report = createEmptyConditionReport('215 Cedar Park Ln, Unit 12, Austin, TX');
+      report.rooms = report.rooms.map((room, idx) => idx < 4 ? { ...room, moveInCompleted: true } : room);
+      report.dates = { possessionDate: 'Jul 05, 2026', moveInInspectionDate: 'Jul 05, 2026' };
+      report.tenantNames = ['Jordan Reyes'];
+      report.landlordNames = ['Priya Nair'];
+      return report;
+    })(),
   },
 ];
 

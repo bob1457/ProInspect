@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { PersonalInfo, CredentialItem, InspectionItem, Message, ActivityLogItem } from '../types';
-import { initialProfile, initialCredentials, initialInspections } from '../data';
+import { initialProfile, initialCredentials, initialInspections, getStandardRooms, createEmptyConditionReport } from '../data';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
@@ -58,6 +58,8 @@ const CustomTooltip = ({ active, payload, label }: any) => {
   }
   return null;
 };
+
+const INSPECTIONS_CACHE_VERSION = '2';
 
 interface DashboardViewProps {
   profile: PersonalInfo;
@@ -119,10 +121,14 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
   const [newCredExpiry, setNewCredExpiry] = useState<string>('');
 
   // Inspections list & modal
+  // Bump this whenever the shape/seed of `initialInspections` changes (e.g. new fields
+  // like `rooms` or `conditionReport`) so browsers with an older cached copy in
+  // localStorage automatically discard it instead of silently missing new data.
   const [inspections, setInspections] = useState<InspectionItem[]>(() => {
     if (typeof window !== 'undefined') {
       const cached = localStorage.getItem('proinspect_inspections');
-      if (cached) {
+      const cachedVersion = localStorage.getItem('proinspect_inspections_version');
+      if (cached && cachedVersion === INSPECTIONS_CACHE_VERSION) {
         try {
           return JSON.parse(cached);
         } catch (e) {
@@ -140,9 +146,13 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
   const [newInspDate, setNewInspDate] = useState<string>('');
   const [selectedInspection, setSelectedInspection] = useState<InspectionItem | null>(null);
   const [selectedPropertyForDashboard, setSelectedPropertyForDashboard] = useState<InspectionItem | null>(null);
+  const [reopenInspectionModalId, setReopenInspectionModalId] = useState<string | null>(null);
 
   // Property filter for inspections page
   const [selectedProperty, setSelectedProperty] = useState<string>('All Properties');
+  // Condition-report quick filter: show only reports whose Move-In has been signed but
+  // Move-Out has not (i.e. currently awaiting the move-out walkthrough).
+  const [awaitingMoveOutOnly, setAwaitingMoveOutOnly] = useState<boolean>(false);
 
   // Sub-tab navigation for inspection page
   const [inspectionSubTab, setInspectionSubTab] = useState<'records' | 'schedule' | 'notes' | 'others'>('records');
@@ -210,6 +220,17 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
       if (!effectiveOnline) {
         setToastMessage(`Inspection saved locally to your device's offline cache!`);
       }
+    }
+  };
+
+  const handleOpenPropertyDashboardFromModal = (id: string, updatedFields: Partial<InspectionItem>) => {
+    handleSaveInspectionDetails(id, updatedFields);
+    const current = inspections.find(item => item.id === id);
+    if (current) {
+      const merged: InspectionItem = { ...current, ...updatedFields };
+      setSelectedInspection(null);
+      setReopenInspectionModalId(id);
+      setSelectedPropertyForDashboard(merged);
     }
   };
 
@@ -343,6 +364,10 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
       if (selectedProperty !== 'All Properties' && item.propertyName !== selectedProperty) {
         return false;
       }
+      // Filter by "awaiting move-out" condition-report state
+      if (awaitingMoveOutOnly && item.conditionReport?.phase !== 'MOVE_OUT') {
+        return false;
+      }
       // Filter by search query
       return (
         item.propertyName.toLowerCase().includes(searchQuery.toLowerCase()) || 
@@ -351,6 +376,8 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
         (item.clientName && item.clientName.toLowerCase().includes(searchQuery.toLowerCase()))
       );
     });
+
+  const awaitingMoveOutCount = inspections.filter(item => item.conditionReport?.phase === 'MOVE_OUT').length;
 
   // Activity Log Search & Status Filter
   const [activitySearchText, setActivitySearchText] = useState<string>('');
@@ -480,6 +507,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
   useEffect(() => {
     if (typeof window !== 'undefined') {
       localStorage.setItem('proinspect_inspections', JSON.stringify(inspections));
+      localStorage.setItem('proinspect_inspections_version', INSPECTIONS_CACHE_VERSION);
     }
   }, [inspections]);
 
@@ -560,7 +588,9 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                 { id: `sub-${Date.now()}-1`, title: 'Check exterior barriers', completed: false },
                 { id: `sub-${Date.now()}-2`, title: 'Inspect moisture logs', completed: false }
               ],
-              voiceNotes: []
+              voiceNotes: [],
+              rooms: getStandardRooms(),
+              progressNotes: ''
             };
             return [newInsp, ...newInspections];
           }
@@ -866,6 +896,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
     const rawDate = newInspDate ? new Date(newInspDate + 'T12:00:00') : new Date();
     const formattedDate = rawDate.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
 
+    const isConditionReport = newInspType === 'Move-In/Move-Out Condition Report';
     const newInsp: InspectionItem = {
       id: `insp-${Date.now()}`,
       propertyName: newInspProperty,
@@ -875,7 +906,9 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
       status: 'SCHEDULED',
       type: newInspType,
       clientName: newInspClientName.trim() || 'Unassigned Client',
-      subtasks: getStandardSubtasks(newInspType),
+      ...(isConditionReport
+        ? { conditionReport: createEmptyConditionReport(newInspAddress) }
+        : { subtasks: getStandardSubtasks(newInspType), rooms: getStandardRooms(), progressNotes: '' }),
       isOfflineDraft: !effectiveOnline
     };
     setInspections([newInsp, ...inspections]);
@@ -1044,7 +1077,14 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
       <PropertyDashboardView 
         property={selectedPropertyForDashboard}
         profile={profile}
-        onBack={() => setSelectedPropertyForDashboard(null)}
+        onBack={() => {
+          setSelectedPropertyForDashboard(null);
+          if (reopenInspectionModalId) {
+            const fresh = inspections.find(item => item.id === reopenInspectionModalId);
+            if (fresh) setSelectedInspection(fresh);
+            setReopenInspectionModalId(null);
+          }
+        }}
         onSaveInspection={handleSaveInspectionDetails}
         onTriggerToast={(msg) => setToastMessage(msg)}
       />
@@ -1690,6 +1730,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                             <option value="Mold & Moisture">Mold & Moisture</option>
                             <option value="Electrical Safety">Electrical Safety</option>
                             <option value="HVAC Audit">HVAC Audit</option>
+                            <option value="Move-In/Move-Out Condition Report">Move-In/Move-Out Condition Report</option>
                           </select>
                         </div>
                       </div>
@@ -2398,6 +2439,22 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                     </div>
                   )}
                 </div>
+
+                {/* Quick filter: RTB-27 condition reports currently awaiting their Move-Out walkthrough */}
+                <button
+                  type="button"
+                  disabled={awaitingMoveOutCount === 0 && !awaitingMoveOutOnly}
+                  onClick={() => setAwaitingMoveOutOnly(prev => !prev)}
+                  className={`mt-3.5 w-full sm:w-auto flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    awaitingMoveOutOnly
+                      ? 'bg-amber-100 border-amber-300 text-amber-800'
+                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Awaiting Move-Out ({awaitingMoveOutCount})</span>
+                  {awaitingMoveOutOnly && <span className="text-[10px] underline ml-1">Clear</span>}
+                </button>
               </div>
 
               {/* Inspection Summary Analytics Widget */}
@@ -2601,13 +2658,15 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                           </div>
                         </div>
                         <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wide uppercase shrink-0 ${
-                          item.status === 'COMPLETED' 
+                          item.conditionReport?.phase === 'MOVE_OUT'
+                            ? 'bg-amber-100 text-amber-700'
+                            : item.status === 'COMPLETED' 
                             ? 'bg-green-100 text-green-700' 
                             : item.status === 'IN_PROGRESS' 
                             ? 'bg-blue-100 text-blue-700' 
                             : 'bg-slate-100 text-slate-600'
                         }`}>
-                          {item.status.replace('_', ' ')}
+                          {item.conditionReport?.phase === 'MOVE_OUT' ? 'Awaiting Move-Out' : item.status.replace('_', ' ')}
                         </span>
                       </div>
 
@@ -2768,6 +2827,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                             <option value="Mold & Moisture">Mold & Moisture</option>
                             <option value="Electrical Safety">Electrical Safety</option>
                             <option value="HVAC Audit">HVAC Audit</option>
+                            <option value="Move-In/Move-Out Condition Report">Move-In/Move-Out Condition Report</option>
                           </select>
                         </div>
                       </div>
@@ -3411,6 +3471,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                     <option>WDI / Termite</option>
                     <option>Lead-Based Paint</option>
                     <option>Electrical Grounding</option>
+                    <option>Move-In/Move-Out Condition Report</option>
                   </select>
                 </div>
                 <div className="space-y-1">
@@ -3675,6 +3736,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
             inspection={selectedInspection}
             onClose={() => setSelectedInspection(null)}
             onSave={handleSaveInspectionDetails}
+            onOpenPropertyDashboard={handleOpenPropertyDashboardFromModal}
             onTriggerToast={(msg) => setToastMessage(msg)}
           />
         )}

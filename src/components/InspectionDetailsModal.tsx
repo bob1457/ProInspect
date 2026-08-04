@@ -3,14 +3,16 @@ import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, Mic, MicOff, CheckCircle2, AlertTriangle, Play, Pause, HelpCircle, 
   Trash2, Clipboard, Sparkles, RefreshCw, Layers, CheckSquare, Save, Plus,
-  Camera, Upload, Image, Eye, Copy, Volume2, Edit2, Check
+  Camera, Upload, Image, Eye, Copy, Volume2, Edit2, Check, FileText, ArrowRight,
+  Download, Mail, ChevronDown, ChevronUp
 } from 'lucide-react';
-import { InspectionItem, SubTask } from '../types';
+import { InspectionItem, InspectedRoom, ConditionReportRoom, ConditionReportPhase, ConditionReportSignatures, ConditionReportDates } from '../types';
 
 interface InspectionDetailsModalProps {
   inspection: InspectionItem;
   onClose: () => void;
   onSave: (id: string, updatedFields: Partial<InspectionItem>) => void;
+  onOpenPropertyDashboard: (id: string, updatedFields: Partial<InspectionItem>) => void;
   onTriggerToast: (message: string) => void;
 }
 
@@ -18,49 +20,110 @@ export default function InspectionDetailsModal({
   inspection,
   onClose,
   onSave,
+  onOpenPropertyDashboard,
   onTriggerToast
 }: InspectionDetailsModalProps) {
   const [status, setStatus] = useState<'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED'>(inspection.status);
   const [score, setScore] = useState<number>(inspection.score || 90);
   const [findings, setFindings] = useState<string>(inspection.findings || '');
 
-  // Interactive Checklist States
-  const [subtasks, setSubtasks] = useState<SubTask[]>(inspection.subtasks || []);
-  const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
+  // On-Site Room Checklist States
+  const [rooms, setRooms] = useState<InspectedRoom[]>(inspection.rooms || []);
+  const [progressNotes, setProgressNotes] = useState<string>(inspection.progressNotes || '');
 
   useEffect(() => {
-    setSubtasks(inspection.subtasks || []);
+    setRooms(inspection.rooms || []);
+    setProgressNotes(inspection.progressNotes || '');
   }, [inspection]);
 
-  const toggleSubtask = (subtaskId: string) => {
-    const updated = subtasks.map(t => t.id === subtaskId ? { ...t, completed: !t.completed } : t);
-    setSubtasks(updated);
-    
-    // Calculate progress
-    const completedCount = updated.filter(t => t.completed).length;
+  const toggleRoom = (roomId: string) => {
+    const updated = rooms.map(r => r.id === roomId ? { ...r, completed: !r.completed } : r);
+    setRooms(updated);
+
+    const completedCount = updated.filter(r => r.completed).length;
     const totalCount = updated.length;
     if (totalCount > 0 && completedCount === totalCount && status !== 'COMPLETED') {
-      onTriggerToast("🎉 All sub-tasks completed! You can now set status to Completed.");
+      onTriggerToast("🎉 All rooms checked off — status automatically set to Completed.");
     }
   };
 
-  const handleAddSubtask = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newSubtaskTitle.trim()) return;
-    const newT: SubTask = {
-      id: `sub-custom-${Date.now()}`,
-      title: newSubtaskTitle.trim(),
-      completed: false
-    };
-    setSubtasks([...subtasks, newT]);
-    setNewSubtaskTitle('');
-    onTriggerToast("✅ Added custom sub-task!");
+  // --- RTB-27 Move-In/Move-Out Condition Report states ---
+  const isConditionReport = !!inspection.conditionReport;
+
+  // Generic (non condition-report) audits: status is derived automatically from the
+  // on-site room checklist — no items checked = Scheduled, some checked = In-Progress,
+  // all checked = Completed. Recomputed live as checkboxes are toggled (and whenever a
+  // different inspection's checklist loads), not only on Save.
+  useEffect(() => {
+    if (isConditionReport || rooms.length === 0) return;
+    const completedCount = rooms.filter(r => r.completed).length;
+    const derived = completedCount === 0 ? 'SCHEDULED' : completedCount === rooms.length ? 'COMPLETED' : 'IN_PROGRESS';
+    setStatus(prev => (prev === derived ? prev : derived));
+  }, [rooms, isConditionReport]);
+
+  const [conditionRooms, setConditionRooms] = useState<ConditionReportRoom[]>(inspection.conditionReport?.rooms || []);
+  const [phase, setPhase] = useState<ConditionReportPhase>(inspection.conditionReport?.phase || 'MOVE_IN');
+  const [signatures, setSignatures] = useState<ConditionReportSignatures>(inspection.conditionReport?.signatures || {});
+  const [dates, setDates] = useState<ConditionReportDates>(inspection.conditionReport?.dates || {});
+  const [moveInNotes, setMoveInNotes] = useState<string>(inspection.conditionReport?.moveInNotes || '');
+  const [moveOutNotes, setMoveOutNotes] = useState<string>(inspection.conditionReport?.moveOutNotes || '');
+  const [tenantSignName, setTenantSignName] = useState('');
+  const [landlordSignName, setLandlordSignName] = useState('');
+  const [showMoveInSummary, setShowMoveInSummary] = useState<boolean>(false);
+  const [emailPopoverScope, setEmailPopoverScope] = useState<'MOVE_IN' | 'FULL' | null>(null);
+  const [emailRecipients, setEmailRecipients] = useState<string>('');
+  const [isSendingReportEmail, setIsSendingReportEmail] = useState<boolean>(false);
+
+  useEffect(() => {
+    setConditionRooms(inspection.conditionReport?.rooms || []);
+    setPhase(inspection.conditionReport?.phase || 'MOVE_IN');
+    setSignatures(inspection.conditionReport?.signatures || {});
+    setDates(inspection.conditionReport?.dates || {});
+    setMoveInNotes(inspection.conditionReport?.moveInNotes || '');
+    setMoveOutNotes(inspection.conditionReport?.moveOutNotes || '');
+    setTenantSignName('');
+    setLandlordSignName('');
+  }, [inspection]);
+
+  const toggleConditionRoom = (roomId: string) => {
+    if (phase === 'DONE') return;
+    const field = phase === 'MOVE_IN' ? 'moveInCompleted' : 'moveOutCompleted';
+    const updated = conditionRooms.map(r => r.id === roomId ? { ...r, [field]: !r[field] } : r);
+    setConditionRooms(updated);
+
+    const completedCount = updated.filter(r => r[field]).length;
+    const totalCount = updated.length;
+    if (totalCount > 0 && completedCount === totalCount) {
+      onTriggerToast(`🎉 All rooms checked off for ${phase === 'MOVE_IN' ? 'Move-In' : 'Move-Out'}! You can now sign & complete this phase.`);
+    }
   };
 
-  const handleDeleteSubtask = (subtaskId: string) => {
-    setSubtasks(subtasks.filter(t => t.id !== subtaskId));
-    onTriggerToast("🗑️ Sub-task removed.");
+  const activeConditionRoomsComplete = conditionRooms.length > 0 && conditionRooms.every(r =>
+    phase === 'MOVE_IN' ? r.moveInCompleted : r.moveOutCompleted
+  );
+
+  const canSignActivePhase = phase !== 'DONE' && activeConditionRoomsComplete && tenantSignName.trim() !== '' && landlordSignName.trim() !== '';
+
+  const handleSignPhase = () => {
+    if (!canSignActivePhase) return;
+    const timestamp = new Date().toLocaleString();
+    const isoNow = new Date().toISOString();
+    if (phase === 'MOVE_IN') {
+      setSignatures(prev => ({ ...prev, tenantMoveIn: `${tenantSignName.trim()} (${timestamp})`, landlordMoveIn: `${landlordSignName.trim()} (${timestamp})` }));
+      setDates(prev => ({ ...prev, moveInInspectionDate: isoNow }));
+      setPhase('MOVE_OUT');
+      onTriggerToast('✍️ Move-In signed! Report is now ready for the Move-Out walkthrough.');
+    } else if (phase === 'MOVE_OUT') {
+      setSignatures(prev => ({ ...prev, tenantMoveOut: `${tenantSignName.trim()} (${timestamp})`, landlordMoveOut: `${landlordSignName.trim()} (${timestamp})` }));
+      setDates(prev => ({ ...prev, moveOutInspectionDate: isoNow }));
+      setPhase('DONE');
+      setStatus('COMPLETED');
+      onTriggerToast('✍️ Move-Out signed! Condition report is complete.');
+    }
+    setTenantSignName('');
+    setLandlordSignName('');
   };
+
   
   // Photo & Camera States
   const [photos, setPhotos] = useState<string[]>(inspection.photos || []);
@@ -542,22 +605,120 @@ export default function InspectionDetailsModal({
     onTriggerToast("🎙️ Appended observation to findings!");
   };
 
+  const buildSavePayload = (): Partial<InspectionItem> => ({
+    status,
+    score: status === 'COMPLETED' ? score : undefined,
+    findings: findings.trim(),
+    photos: photos,
+    ...(isConditionReport
+      ? { conditionReport: { ...inspection.conditionReport!, rooms: conditionRooms, phase, signatures, dates, moveInNotes, moveOutNotes } }
+      : { rooms: rooms, progressNotes: progressNotes }),
+    voiceNotes: voiceNotes
+  });
+
+  // --- Condition report export (Move-In-only copy, or Full copy once Move-Out is also signed) ---
+  const formatReportDate = (iso?: string) => (iso ? new Date(iso).toLocaleString() : 'Not recorded');
+
+  const buildConditionReportExportText = (scope: 'MOVE_IN' | 'FULL'): string => {
+    const cr = inspection.conditionReport;
+    const landlord = cr?.landlordNames?.length ? cr.landlordNames.join(', ') : 'Not recorded';
+    const tenant = cr?.tenantNames?.length ? cr.tenantNames.join(', ') : 'Not recorded';
+    const roomLines = (field: 'moveInCompleted' | 'moveOutCompleted') =>
+      conditionRooms.length > 0
+        ? conditionRooms.map(r => `- [${r[field] ? 'x' : ' '}] ${r.id}. ${r.name}`).join('\n')
+        : '_No rooms defined for this report._';
+
+    const lines: string[] = [
+      `# RTB-27 Move-In/Move-Out Condition Report`,
+      ``,
+      `**Property:** ${inspection.propertyName}`,
+      `**Address:** ${inspection.address}`,
+      `**Inspector:** ${inspection.inspectorName}`,
+      `**Landlord(s):** ${landlord}`,
+      `**Tenant(s):** ${tenant}`,
+      ``,
+      `---`,
+      ``,
+      `## Move-In Inspection`,
+      `**Inspected:** ${formatReportDate(dates.moveInInspectionDate)}`,
+      `**Tenant Signature:** ${signatures.tenantMoveIn || 'Not signed'}`,
+      `**Landlord Signature:** ${signatures.landlordMoveIn || 'Not signed'}`,
+      ``,
+      `### Room Checklist (Move-In)`,
+      roomLines('moveInCompleted'),
+      ``,
+      `### Move-In Notes`,
+      moveInNotes.trim() || '_None recorded._',
+    ];
+
+    if (scope === 'FULL') {
+      lines.push(
+        ``,
+        `---`,
+        ``,
+        `## Move-Out Inspection`,
+        `**Planned Move-Out Date:** ${dates.moveOutDate || 'Not recorded'}`,
+        `**Inspected:** ${formatReportDate(dates.moveOutInspectionDate)}`,
+        `**Tenant Signature:** ${signatures.tenantMoveOut || 'Not signed'}`,
+        `**Landlord Signature:** ${signatures.landlordMoveOut || 'Not signed'}`,
+        ``,
+        `### Room Checklist (Move-Out)`,
+        roomLines('moveOutCompleted'),
+        ``,
+        `### Move-Out Notes`,
+        moveOutNotes.trim() || '_None recorded._',
+      );
+    }
+
+    lines.push(``, `---`, `*Generated via Pro-Inspect on ${new Date().toLocaleString()}.*`);
+    return lines.join('\n');
+  };
+
+  const handleDownloadConditionReport = (scope: 'MOVE_IN' | 'FULL') => {
+    const text = buildConditionReportExportText(scope);
+    const blob = new Blob([text], { type: 'text/markdown;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${inspection.propertyName.replace(/\s+/g, '_')}_${scope === 'MOVE_IN' ? 'MoveIn' : 'Full'}_Report.md`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    onTriggerToast(`⬇️ Downloaded ${scope === 'MOVE_IN' ? 'Move-In' : 'Full'} report for ${inspection.propertyName}.`);
+  };
+
+  const handleSendConditionReportEmail = () => {
+    if (!emailPopoverScope) return;
+    const validEmails = emailRecipients.split(',').map(e => e.trim()).filter(email => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
+    if (validEmails.length === 0) {
+      onTriggerToast('⚠️ Please enter at least one valid email address.');
+      return;
+    }
+    const scope = emailPopoverScope;
+    setIsSendingReportEmail(true);
+    setTimeout(() => {
+      setIsSendingReportEmail(false);
+      setEmailPopoverScope(null);
+      setEmailRecipients('');
+      onTriggerToast(`📬 Simulated: ${scope === 'MOVE_IN' ? 'Move-In' : 'Full'} report emailed to ${validEmails.join(', ')}.`);
+    }, 900);
+  };
+
+
   const handleSave = () => {
-    onSave(inspection.id, {
-      status,
-      score: status === 'COMPLETED' ? score : undefined,
-      findings: findings.trim(),
-      photos: photos,
-      subtasks: subtasks,
-      voiceNotes: voiceNotes
-    });
+    onSave(inspection.id, buildSavePayload());
     onTriggerToast(`💾 Successfully saved updates for ${inspection.propertyName}.`);
     onClose();
   };
 
+  const handleContinueOrReview = () => {
+    onOpenPropertyDashboard(inspection.id, buildSavePayload());
+  };
+
   return (
     <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[100] p-4 animate-fade-in">
-      <div className="bg-white rounded-3xl w-full max-w-2xl border border-slate-200 shadow-2xl p-6 sm:p-8 relative max-h-[90vh] overflow-y-auto">
+      <div className="bg-white rounded-3xl w-full max-w-2xl border border-slate-200 shadow-2xl relative max-h-[90vh] overflow-hidden flex flex-col">
         
         {/* Close Button */}
         <button 
@@ -566,6 +727,8 @@ export default function InspectionDetailsModal({
         >
           <X className="w-5 h-5" />
         </button>
+
+        <div className="overflow-y-auto scrollbar-thin p-6 sm:p-8">
 
         {/* Modal Header */}
         <div className="border-b border-slate-100 pb-5 mb-6">
@@ -582,6 +745,17 @@ export default function InspectionDetailsModal({
             }`}>
               {status.replace('_', ' ')}
             </span>
+            {isConditionReport && (
+              <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${
+                phase === 'DONE'
+                  ? 'bg-emerald-100 text-emerald-700'
+                  : phase === 'MOVE_OUT'
+                  ? 'bg-amber-100 text-amber-700'
+                  : 'bg-indigo-100 text-indigo-700'
+              }`}>
+                {phase === 'DONE' ? 'Move-In & Move-Out Signed' : phase === 'MOVE_OUT' ? 'Move-Out Phase' : 'Move-In Phase'}
+              </span>
+            )}
           </div>
           <h3 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-tight">
             {inspection.propertyName}
@@ -602,11 +776,21 @@ export default function InspectionDetailsModal({
 
             {/* Status Dropdown */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700">Audit Status</label>
+              <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                Audit Status
+                {!isConditionReport && (
+                  <span className="text-[9px] font-bold text-slate-400 normal-case">(auto-set from checklist)</span>
+                )}
+              </label>
               <select 
                 value={status}
                 onChange={(e) => setStatus(e.target.value as any)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#dde1ff]"
+                disabled={!isConditionReport}
+                className={`w-full border rounded-xl p-3 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#dde1ff] ${
+                  !isConditionReport
+                    ? 'bg-slate-100 border-slate-200 text-slate-500 cursor-not-allowed'
+                    : 'bg-slate-50 border-slate-200 text-slate-800'
+                }`}
               >
                 <option value="SCHEDULED">Scheduled</option>
                 <option value="IN_PROGRESS">In-Progress</option>
@@ -614,8 +798,8 @@ export default function InspectionDetailsModal({
               </select>
             </div>
 
-            {/* Conditional Score Slider */}
-            {status === 'COMPLETED' && (
+            {/* Conditional Score Slider (generic audits only — condition reports don't use a numeric score) */}
+            {status === 'COMPLETED' && !isConditionReport && (
               <div className="space-y-1.5 p-4 bg-slate-50 border border-slate-200/50 rounded-2xl animate-fade-in">
                 <div className="flex justify-between text-xs font-bold text-slate-700">
                   <span>Audit Safety Score</span>
@@ -635,81 +819,381 @@ export default function InspectionDetailsModal({
               </div>
             )}
 
-            {/* Interactive Sub-tasks Checklist */}
-            <div className="p-4 bg-white border border-slate-200 rounded-2xl space-y-3.5 shadow-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black text-[#00288e] uppercase tracking-widest flex items-center gap-1.5">
-                  <CheckSquare className="w-3.5 h-3.5 text-indigo-600" />
-                  On-Site Progress ({subtasks.filter(t => t.completed).length}/{subtasks.length})
-                </span>
-                {subtasks.length > 0 && (
-                  <span className="text-[10px] font-bold text-slate-500 bg-slate-50 border border-slate-150 px-1.5 py-0.5 rounded">
-                    {Math.round((subtasks.filter(t => t.completed).length / subtasks.length) * 100)}%
+            {/* Generate/Export Report Action — condition reports gate on phase===DONE (signed twice) and offer real download/email; generic audits gate on status===COMPLETED and keep the placeholder */}
+            {isConditionReport ? (
+              phase === 'DONE' && (
+                <div className="space-y-2 animate-fade-in">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadConditionReport('FULL')}
+                      className="h-10 px-4 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download Full Report</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEmailPopoverScope('FULL')}
+                      className="h-10 px-4 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>Email Full Report</span>
+                    </button>
+                  </div>
+                  {emailPopoverScope === 'FULL' && (
+                    <div className="p-3 bg-white border border-indigo-200 rounded-xl space-y-2 animate-fade-in">
+                      <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Email Full Report To</label>
+                      <input
+                        type="text"
+                        value={emailRecipients}
+                        onChange={(e) => setEmailRecipients(e.target.value)}
+                        placeholder="tenant@email.com, landlord@email.com"
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-[#dde1ff] font-medium"
+                      />
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isSendingReportEmail}
+                          onClick={handleSendConditionReportEmail}
+                          className="h-8 px-3 bg-[#00288e] hover:bg-[#001d6e] disabled:bg-slate-300 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          {isSendingReportEmail ? 'Sending…' : 'Send'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setEmailPopoverScope(null); setEmailRecipients(''); }}
+                          className="h-8 px-3 text-xs font-bold text-slate-500 hover:text-slate-700 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )
+            ) : (
+              status === 'COMPLETED' && (
+                <button
+                  type="button"
+                  onClick={() => onTriggerToast("📄 Report generation coming soon — this will be wired up in a future update.")}
+                  className="w-full h-10 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer animate-fade-in"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Generate Report</span>
+                </button>
+              )
+            )}
+
+            {isConditionReport ? (
+              /* On-Site Room Checklist — RTB-27 Move-In/Move-Out Condition Report (phase-aware) */
+              <div className="p-4 bg-white border border-slate-200 rounded-2xl space-y-3.5 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black text-[#00288e] uppercase tracking-widest flex items-center gap-1.5">
+                    <CheckSquare className="w-3.5 h-3.5 text-indigo-600" />
+                    On-Site Progress — {phase === 'MOVE_IN' ? 'Move-In' : phase === 'MOVE_OUT' ? 'Move-Out' : 'Complete'}
+                    {' '}({conditionRooms.filter(r => phase === 'MOVE_OUT' ? r.moveOutCompleted : r.moveInCompleted).length}/{conditionRooms.length})
                   </span>
+                  {conditionRooms.length > 0 && (
+                    <span className="text-[10px] font-bold text-slate-500 bg-slate-50 border border-slate-150 px-1.5 py-0.5 rounded">
+                      {Math.round((conditionRooms.filter(r => phase === 'MOVE_OUT' ? r.moveOutCompleted : r.moveInCompleted).length / conditionRooms.length) * 100)}%
+                    </span>
+                  )}
+                </div>
+
+                {phase === 'MOVE_OUT' && (
+                  <p className="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1">
+                    ✓ Move-In signed — now tracking Move-Out review
+                  </p>
                 )}
+
+                {/* View signed Move-In data — available once Move-In has been signed (MOVE_OUT or DONE) */}
+                {phase !== 'MOVE_IN' && (
+                  <div className="border border-indigo-100 bg-indigo-50/40 rounded-xl overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowMoveInSummary(v => !v)}
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2 text-[10px] font-bold text-indigo-700 uppercase tracking-wide cursor-pointer hover:bg-indigo-50 transition-colors"
+                    >
+                      <span className="flex items-center gap-1.5"><Eye className="w-3.5 h-3.5" /> View Move-In Report</span>
+                      {showMoveInSummary ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
+                    {showMoveInSummary && (
+                      <div className="px-3 pb-3 space-y-2 text-[11px] text-slate-600 animate-fade-in">
+                        <p><span className="font-bold text-slate-700">Signed:</span> {dates.moveInInspectionDate ? new Date(dates.moveInInspectionDate).toLocaleString() : 'Not recorded'}</p>
+                        <p><span className="font-bold text-slate-700">Tenant Signature:</span> {signatures.tenantMoveIn || 'Not signed'}</p>
+                        <p><span className="font-bold text-slate-700">Landlord Signature:</span> {signatures.landlordMoveIn || 'Not signed'}</p>
+                        <div className="space-y-1 max-h-32 overflow-y-auto scrollbar-thin pr-1">
+                          {conditionRooms.map((room) => (
+                            <div key={room.id} className="flex items-center gap-2">
+                              {room.moveInCompleted
+                                ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                                : <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
+                              <span className={room.moveInCompleted ? 'text-slate-600' : 'text-slate-400'}>{room.id}. {room.name}</span>
+                            </div>
+                          ))}
+                        </div>
+                        {moveInNotes.trim() && (
+                          <div className="pt-1 border-t border-indigo-100">
+                            <p className="font-bold text-slate-700 mb-0.5">Move-In Notes</p>
+                            <p className="whitespace-pre-wrap text-slate-600">{moveInNotes}</p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Move-In report export — download/email a copy right after Move-In is signed */}
+                {phase !== 'MOVE_IN' && (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadConditionReport('MOVE_IN')}
+                        className="h-8 px-3 bg-white hover:bg-slate-50 text-[#00288e] border border-slate-200 text-[11px] font-bold rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download Move-In Copy</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEmailPopoverScope('MOVE_IN')}
+                        className="h-8 px-3 bg-white hover:bg-slate-50 text-[#00288e] border border-slate-200 text-[11px] font-bold rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>Email Move-In Copy</span>
+                      </button>
+                    </div>
+                    {emailPopoverScope === 'MOVE_IN' && (
+                      <div className="p-3 bg-white border border-indigo-200 rounded-xl space-y-2 animate-fade-in">
+                        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Email Move-In Copy To</label>
+                        <input
+                          type="text"
+                          value={emailRecipients}
+                          onChange={(e) => setEmailRecipients(e.target.value)}
+                          placeholder="tenant@email.com, landlord@email.com"
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-[#dde1ff] font-medium"
+                        />
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isSendingReportEmail}
+                            onClick={handleSendConditionReportEmail}
+                            className="h-8 px-3 bg-[#00288e] hover:bg-[#001d6e] disabled:bg-slate-300 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            {isSendingReportEmail ? 'Sending…' : 'Send'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setEmailPopoverScope(null); setEmailRecipients(''); }}
+                            className="h-8 px-3 text-xs font-bold text-slate-500 hover:text-slate-700 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Move-in/move-out date tracking — auto-stamped on signing, planned date is editable */}
+                <div className="grid grid-cols-1 gap-1.5 text-[10px] font-semibold text-slate-500">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Move-In Inspected:</span>
+                    <span className={dates.moveInInspectionDate ? 'text-slate-700 font-bold' : 'text-slate-400'}>
+                      {dates.moveInInspectionDate ? new Date(dates.moveInInspectionDate).toLocaleDateString() : 'Not yet signed'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Move-Out Inspected:</span>
+                    <span className={dates.moveOutInspectionDate ? 'text-slate-700 font-bold' : 'text-slate-400'}>
+                      {dates.moveOutInspectionDate ? new Date(dates.moveOutInspectionDate).toLocaleDateString() : 'Not yet signed'}
+                    </span>
+                  </div>
+                  <label className="flex items-center justify-between gap-2">
+                    <span>Planned Move-Out Date:</span>
+                    <input
+                      type="date"
+                      value={dates.moveOutDate || ''}
+                      onChange={(e) => setDates(prev => ({ ...prev, moveOutDate: e.target.value || undefined }))}
+                      className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#dde1ff]"
+                    />
+                  </label>
+                </div>
+
+                {/* Progress Bar */}
+                {conditionRooms.length > 0 && (
+                  <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                    <div 
+                      className="bg-[#00288e] h-full rounded-full transition-all duration-300" 
+                      style={{ width: `${(conditionRooms.filter(r => phase === 'MOVE_OUT' ? r.moveOutCompleted : r.moveInCompleted).length / conditionRooms.length) * 100}%` }}
+                    />
+                  </div>
+                )}
+
+                {/* Rooms list — scrollable since RTB-27 has 13 sections */}
+                <div className="space-y-2 max-h-56 overflow-y-auto scrollbar-thin pr-1">
+                  {conditionRooms.length === 0 ? (
+                    <p className="text-[11px] text-slate-400 font-medium py-2 text-center">No rooms defined for this report.</p>
+                  ) : (
+                    conditionRooms.map((room) => {
+                      const isChecked = phase === 'MOVE_OUT' ? room.moveOutCompleted : room.moveInCompleted;
+                      return (
+                        <div 
+                          key={room.id} 
+                          className="flex items-center justify-between gap-2 p-2 bg-slate-50 hover:bg-slate-100/80 rounded-xl transition-all group"
+                        >
+                          <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
+                            <input 
+                              type="checkbox"
+                              checked={isChecked}
+                              disabled={phase === 'DONE'}
+                              onChange={() => toggleConditionRoom(room.id)}
+                              className="w-4 h-4 rounded text-[#00288e] focus:ring-indigo-400 border-slate-300 cursor-pointer disabled:cursor-not-allowed"
+                            />
+                            <span className={`text-xs text-slate-700 font-semibold truncate ${isChecked ? 'line-through text-slate-400 font-medium' : ''}`}>
+                              {room.id}. {room.name}
+                            </span>
+                          </label>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Additional Notes — phase-specific so Move-In notes aren't overwritten during Move-Out */}
+                <div className="space-y-1 pt-1">
+                  <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                    {phase === 'DONE' ? 'Additional Notes' : `${phase === 'MOVE_IN' ? 'Move-In' : 'Move-Out'} Notes`}
+                  </label>
+                  {phase === 'DONE' ? (
+                    <div className="space-y-2">
+                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">Move-In</p>
+                      <p className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs text-slate-600 whitespace-pre-wrap leading-relaxed">
+                        {moveInNotes.trim() || 'None recorded.'}
+                      </p>
+                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">Move-Out</p>
+                      <p className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs text-slate-600 whitespace-pre-wrap leading-relaxed">
+                        {moveOutNotes.trim() || 'None recorded.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <textarea
+                      value={phase === 'MOVE_IN' ? moveInNotes : moveOutNotes}
+                      onChange={(e) => (phase === 'MOVE_IN' ? setMoveInNotes(e.target.value) : setMoveOutNotes(e.target.value))}
+                      placeholder={`Add any additional notes about the ${phase === 'MOVE_IN' ? 'move-in' : 'move-out'} walkthrough...`}
+                      rows={3}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#dde1ff] font-medium leading-relaxed resize-none"
+                    />
+                  )}
+                </div>
+
+                {/* Signature mini-section — captures the two signing events for this shared report */}
+                <div className="space-y-2 pt-1 border-t border-slate-100">
+                  <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                    {phase === 'DONE' ? 'Signatures' : `Sign & Complete ${phase === 'MOVE_IN' ? 'Move-In' : 'Move-Out'}`}
+                  </label>
+                  {phase === 'DONE' ? (
+                    <div className="space-y-1 text-[11px] text-slate-600 font-medium">
+                      <p>Move-In: {signatures.tenantMoveIn} / {signatures.landlordMoveIn}</p>
+                      <p>Move-Out: {signatures.tenantMoveOut} / {signatures.landlordMoveOut}</p>
+                    </div>
+                  ) : (
+                    <>
+                      <input
+                        type="text"
+                        value={tenantSignName}
+                        onChange={(e) => setTenantSignName(e.target.value)}
+                        placeholder="Tenant signature (type full name)"
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-[#dde1ff] font-medium"
+                      />
+                      <input
+                        type="text"
+                        value={landlordSignName}
+                        onChange={(e) => setLandlordSignName(e.target.value)}
+                        placeholder="Landlord signature (type full name)"
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs focus:outline-none focus:ring-1 focus:ring-[#dde1ff] font-medium"
+                      />
+                      <button
+                        type="button"
+                        disabled={!canSignActivePhase}
+                        onClick={handleSignPhase}
+                        className="w-full h-9 bg-[#00288e] hover:bg-[#001d6e] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        Sign & Complete {phase === 'MOVE_IN' ? 'Move-In' : 'Move-Out'}
+                      </button>
+                      {!activeConditionRoomsComplete && (
+                        <p className="text-[10px] text-slate-400 font-semibold leading-tight">All rooms must be checked off before signing.</p>
+                      )}
+                    </>
+                  )}
+                </div>
               </div>
+            ) : (
+              /* On-Site Room Checklist — generic audit types */
+              <div className="p-4 bg-white border border-slate-200 rounded-2xl space-y-3.5 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black text-[#00288e] uppercase tracking-widest flex items-center gap-1.5">
+                    <CheckSquare className="w-3.5 h-3.5 text-indigo-600" />
+                    On-Site Progress ({rooms.filter(r => r.completed).length}/{rooms.length})
+                  </span>
+                  {rooms.length > 0 && (
+                    <span className="text-[10px] font-bold text-slate-500 bg-slate-50 border border-slate-150 px-1.5 py-0.5 rounded">
+                      {Math.round((rooms.filter(r => r.completed).length / rooms.length) * 100)}%
+                    </span>
+                  )}
+                </div>
 
               {/* Progress Bar */}
-              {subtasks.length > 0 && (
+              {rooms.length > 0 && (
                 <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
                   <div 
                     className="bg-[#00288e] h-full rounded-full transition-all duration-300" 
-                    style={{ width: `${(subtasks.filter(t => t.completed).length / subtasks.length) * 100}%` }}
+                    style={{ width: `${(rooms.filter(r => r.completed).length / rooms.length) * 100}%` }}
                   />
                 </div>
               )}
 
-              {/* Subtasks list */}
-              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                {subtasks.length === 0 ? (
-                  <p className="text-[11px] text-slate-400 font-medium py-2 text-center">No sub-tasks. Add one below!</p>
+              {/* Rooms list */}
+              <div className="space-y-2 max-h-48 overflow-y-auto scrollbar-thin pr-1">
+                {rooms.length === 0 ? (
+                  <p className="text-[11px] text-slate-400 font-medium py-2 text-center">No rooms defined for this inspection.</p>
                 ) : (
-                  subtasks.map((task) => (
+                  rooms.map((room) => (
                     <div 
-                      key={task.id} 
+                      key={room.id} 
                       className="flex items-center justify-between gap-2 p-2 bg-slate-50 hover:bg-slate-100/80 rounded-xl transition-all group"
                     >
                       <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
                         <input 
                           type="checkbox"
-                          checked={task.completed}
-                          onChange={() => toggleSubtask(task.id)}
+                          checked={room.completed}
+                          onChange={() => toggleRoom(room.id)}
                           className="w-4 h-4 rounded text-[#00288e] focus:ring-indigo-400 border-slate-300 cursor-pointer"
                         />
-                        <span className={`text-xs text-slate-700 font-semibold truncate ${task.completed ? 'line-through text-slate-400 font-medium' : ''}`}>
-                          {task.title}
+                        <span className={`text-xs text-slate-700 font-semibold truncate ${room.completed ? 'line-through text-slate-400 font-medium' : ''}`}>
+                          {room.name}
                         </span>
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteSubtask(task.id)}
-                        className="text-slate-400 hover:text-rose-500 p-1 rounded-md opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer animate-fade-in"
-                        title="Remove task"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
                     </div>
                   ))
                 )}
               </div>
 
-              {/* Add Custom Sub-task Form */}
-              <form onSubmit={handleAddSubtask} className="flex gap-1.5 pt-1">
-                <input 
-                  type="text"
-                  placeholder="Add custom task..."
-                  value={newSubtaskTitle}
-                  onChange={(e) => setNewSubtaskTitle(e.target.value)}
-                  className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-[#dde1ff] text-slate-800 font-medium placeholder-slate-400"
+              {/* Additional Notes */}
+              <div className="space-y-1 pt-1">
+                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Additional Notes</label>
+                <textarea
+                  value={progressNotes}
+                  onChange={(e) => setProgressNotes(e.target.value)}
+                  placeholder="Add any additional notes about the room walkthrough..."
+                  rows={3}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#dde1ff] font-medium leading-relaxed resize-none"
                 />
-                <button
-                  type="submit"
-                  className="px-3 bg-indigo-50 hover:bg-indigo-100 text-[#00288e] rounded-xl flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              </form>
+              </div>
             </div>
+            )}
 
             {/* Static Meta Info */}
             <div className="p-4 bg-[#fbf9ff] border border-slate-100 rounded-2xl space-y-3">
@@ -754,7 +1238,7 @@ export default function InspectionDetailsModal({
 
               {/* Photos Grid */}
               {photos.length > 0 ? (
-                <div className="grid grid-cols-3 gap-2 max-h-36 overflow-y-auto pr-1">
+                <div className="grid grid-cols-3 gap-2 max-h-36 overflow-y-auto scrollbar-thin pr-1">
                   {photos.map((photo, index) => (
                     <div key={index} className="relative aspect-square rounded-xl overflow-hidden border border-slate-100 group">
                       <img 
@@ -967,7 +1451,7 @@ export default function InspectionDetailsModal({
               </div>
 
               {/* Voice Notes List */}
-              <div className="space-y-2.5 max-h-56 overflow-y-auto pr-1">
+              <div className="space-y-2.5 max-h-56 overflow-y-auto scrollbar-thin pr-1">
                 {voiceNotes.length === 0 ? (
                   <div className="text-center py-5 bg-slate-50 rounded-xl border border-dashed border-slate-200">
                     <p className="text-[11px] text-slate-400 font-bold">No audio voice notes captured yet.</p>
@@ -1072,7 +1556,7 @@ export default function InspectionDetailsModal({
                 <Sparkles className="w-3 h-3 text-amber-500" />
                 Quick Dictation Presets
               </span>
-              <div className="grid grid-cols-1 gap-1.5 max-h-40 overflow-y-auto">
+              <div className="grid grid-cols-1 gap-1.5 max-h-40 overflow-y-auto scrollbar-thin">
                 {preMadeObservations.map((obs, idx) => (
                   <button
                     key={idx}
@@ -1092,7 +1576,7 @@ export default function InspectionDetailsModal({
         </div>
 
         {/* Modal Actions Footer */}
-        <div className="border-t border-slate-100 pt-5 mt-8 flex justify-between items-center">
+        <div className="border-t border-slate-100 pt-5 mt-8 flex flex-wrap justify-between items-center gap-2.5">
           <button 
             type="button"
             onClick={onClose}
@@ -1100,15 +1584,28 @@ export default function InspectionDetailsModal({
           >
             Cancel
           </button>
-          
-          <button 
-            type="button"
-            onClick={handleSave}
-            className="px-6 py-2.5 bg-[#00288e] hover:bg-blue-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-blue-900/10 hover:shadow-lg hover:translate-y-[-1px] transition-all flex items-center gap-1.5 cursor-pointer"
-          >
-            <Save className="w-4 h-4" />
-            <span>Save & Compile Findings</span>
-          </button>
+
+          <div className="flex items-center gap-2.5 ml-auto">
+            <button
+              type="button"
+              onClick={handleContinueOrReview}
+              className="px-5 py-2.5 bg-white hover:bg-slate-50 text-[#00288e] border border-[#00288e]/20 rounded-xl text-xs sm:text-sm font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>{status === 'COMPLETED' ? 'Review Inspection' : 'Continue Inspection'}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+
+            <button 
+              type="button"
+              onClick={handleSave}
+              className="px-6 py-2.5 bg-[#00288e] hover:bg-blue-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-blue-900/10 hover:shadow-lg hover:translate-y-[-1px] transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              <span>Save & Compile Findings</span>
+            </button>
+          </div>
+        </div>
+
         </div>
 
         {/* Live Camera Viewfinder Modal/Overlay */}

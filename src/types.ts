@@ -20,12 +20,135 @@ export interface SubTask {
   completed: boolean;
 }
 
+export interface InspectedRoom {
+  id: string;
+  name: string;
+  completed: boolean;
+}
+
 export interface VoiceNote {
   id: string;
   audioUrl?: string; // Data URL or Object URL of recorded audio
   transcript: string;
   createdAt: string;
   duration?: number; // duration in seconds
+}
+
+// --- RTB-27 Condition Inspection Report data model ---
+// Mirrors the BC Residential Tenancy Branch "Condition Inspection Report" (RTB-27),
+// which is used twice per tenancy (move-in, then move-out) on the SAME report.
+
+export type ConditionCode = 'V' | 'D' | 'F' | 'S' | 'P' | 'B' | 'M' | 'DT' | 'ST';
+
+export interface RoomItemCondition {
+  comment: string;
+  code?: ConditionCode;
+  photos?: string[];
+}
+
+export interface RoomItem {
+  label: string;
+  moveIn: RoomItemCondition;
+  moveOut: RoomItemCondition;
+}
+
+export interface ConditionReportRoom {
+  id: string; // RTB-27 section letter, e.g. "J"
+  name: string;
+  items: RoomItem[];
+  moveInCompleted: boolean;
+  moveOutCompleted: boolean;
+}
+
+export interface KeyControlItem {
+  type: string;
+  issuedStart: number;
+  returnedEnd: number;
+}
+
+export interface RepairItem {
+  description: string;
+  completed: boolean;
+}
+
+export interface DamageItem {
+  description: string;
+  estimatedCost: number;
+  photos?: string[];
+}
+
+export interface DepositDeductionItem {
+  reason: string;
+  amount: number;
+}
+
+export interface DepositDeductions {
+  securityDeposit: number;
+  petDeposit: number;
+  items: DepositDeductionItem[];
+}
+
+export interface ConditionReportAgreements {
+  tenantMoveInAgree?: boolean;
+  tenantMoveInDisagreeReason: string;
+  tenantMoveOutAgree?: boolean;
+  tenantMoveOutDisagreeReason: string;
+  depositDeductions: DepositDeductions;
+}
+
+export interface ConditionReportSignatures {
+  tenantMoveIn?: string;
+  landlordMoveIn?: string;
+  tenantMoveOut?: string;
+  landlordMoveOut?: string;
+}
+
+export interface ConditionReportAddress {
+  firstName: string;
+  lastName: string;
+  unit: string;
+  street: string;
+  city: string;
+  province: string;
+  postalCode: string;
+  email: string;
+}
+
+export interface ConditionReportDates {
+  possessionDate?: string;
+  moveInInspectionDate?: string;
+  moveOutDate?: string;
+  moveOutInspectionDate?: string;
+}
+
+export interface ConditionReportParticipants {
+  tenantAgentMoveIn?: string;
+  tenantAgentMoveOut?: string;
+}
+
+// Which of the two inspection passes this report is currently on.
+export type ConditionReportPhase = 'MOVE_IN' | 'MOVE_OUT' | 'DONE';
+
+export interface ConditionReport {
+  phase: ConditionReportPhase;
+  landlordNames: string[];
+  landlordAddress: ConditionReportAddress;
+  tenantNames: string[];
+  unitAddress: ConditionReportAddress;
+  dates: ConditionReportDates;
+  participants: ConditionReportParticipants;
+  rooms: ConditionReportRoom[];
+  // Additional-notes text captured during each phase, kept separate so Move-In notes
+  // survive once the Move-Out walkthrough starts overwriting the shared textarea.
+  moveInNotes: string;
+  moveOutNotes: string;
+  keysAndControls: KeyControlItem[];
+  repairsStartOfTenancy: RepairItem[];
+  damageEndOfTenancy: DamageItem[];
+  agreements: ConditionReportAgreements;
+  signatures: ConditionReportSignatures;
+  forwardingAddress: ConditionReportAddress;
+  landlordEndOfTenancyAddress: ConditionReportAddress;
 }
 
 export interface InspectionItem {
@@ -43,6 +166,9 @@ export interface InspectionItem {
   subtasks?: SubTask[];
   voiceNotes?: VoiceNote[];
   isOfflineDraft?: boolean;
+  rooms?: InspectedRoom[];
+  progressNotes?: string;
+  conditionReport?: ConditionReport;
 }
 
 export interface OnboardingState {
