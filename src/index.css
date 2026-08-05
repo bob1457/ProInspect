@@ -277,7 +277,7 @@ html.dark, .dark {
 @media print {
   /* Set portrait page boundaries with professional margins */
   @page {
-    size: portrait;
+    size: A4 portrait;
     margin: 12mm 12mm 12mm 12mm;
   }
 
@@ -455,17 +455,16 @@ html.dark, .dark {
     position: relative !important;
     display: block !important;
     width: 186mm !important;
-    min-height: 273mm !important;
+    height: 272mm !important;
+    min-height: 0 !important;
     margin: 0 auto !important;
     padding: 0 0 18mm !important;
-    page-break-after: always !important;
-    break-after: page !important;
     overflow: visible !important;
   }
 
-  body.rtb27-printing .rtb-page:last-child {
-    page-break-after: auto !important;
-    break-after: auto !important;
+  body.rtb27-printing .rtb-page + .rtb-page {
+    page-break-before: always !important;
+    break-before: page !important;
   }
 
   .rtb-cover-heading {
@@ -626,14 +625,15 @@ html.dark, .dark {
   .rtb-key-table th,
   .rtb-key-table td {
     border: .25mm solid #242424 !important;
-    padding: .8mm 1mm !important;
-    height: 6.5mm !important;
+    padding: .45mm .8mm !important;
+    height: 5.2mm !important;
+    line-height: 1.05 !important;
     vertical-align: top !important;
     overflow-wrap: anywhere !important;
   }
 
   .rtb-condition-table thead th {
-    height: 11mm !important;
+    height: 9mm !important;
     text-align: center !important;
     vertical-align: middle !important;
     font-size: 9pt !important;
