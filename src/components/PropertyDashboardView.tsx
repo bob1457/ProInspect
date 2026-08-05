@@ -5,7 +5,9 @@ import {
   Bath, Tv, Cloud, Sliders, X, ChevronRight, ChevronLeft, Sparkles, Mic, MicOff, Send, Save, ClipboardList, LogOut,
   PenTool, Trash2, Camera, Upload, Image, Eye
 } from 'lucide-react';
-import { InspectionItem, PersonalInfo, ActivityLogItem } from '../types';
+import { InspectionItem, PersonalInfo, ActivityLogItem, ConditionCode, ConditionReport, ConditionReportRoom } from '../types';
+import { RTB27_ROOM_TEMPLATE, getConditionReportRooms, createRoomInstance } from '../data';
+import RTB27Report, { RTB27ReportScope } from './RTB27Report';
 
 interface PropertyDashboardViewProps {
   property: InspectionItem;
@@ -15,15 +17,27 @@ interface PropertyDashboardViewProps {
   onTriggerToast: (message: string) => void;
 }
 
-// Sub-checklist templates for interactive room inspection
-interface ChecklistItem {
-  id: string;
-  label: string;
-  category: string;
-  status: 'passed' | 'failed' | 'pending';
-  notes: string;
-  roomName: string;
-}
+// RTB-27 condition code legend, in the order printed on the form.
+const CONDITION_CODE_OPTIONS: { code: ConditionCode; label: string }[] = [
+  { code: 'V', label: 'Good' },
+  { code: 'F', label: 'Fair' },
+  { code: 'P', label: 'Poor' },
+  { code: 'M', label: 'Missing' },
+  { code: 'D', label: 'Damaged' },
+  { code: 'S', label: 'Scratched' },
+  { code: 'B', label: 'Broken' },
+  { code: 'DT', label: 'Dirty' },
+  { code: 'ST', label: 'Stained' },
+];
+
+const getRoomIcon = (categoryName: string) => {
+  const n = categoryName.toLowerCase();
+  if (n.includes('kitchen')) return Utensils;
+  if (n.includes('bath')) return Bath;
+  if (n.includes('living') || n.includes('dining')) return Tv;
+  if (n.includes('exterior') || n.includes('garage') || n.includes('basement')) return Cloud;
+  return Home;
+};
 
 export default function PropertyDashboardView({
   property,
@@ -32,7 +46,7 @@ export default function PropertyDashboardView({
   onSaveInspection,
   onTriggerToast
 }: PropertyDashboardViewProps) {
-  const [propertyTab, setPropertyTab] = useState<'dashboard' | 'bedroom' | 'kitchen' | 'bathroom' | 'living' | 'exterior' | 'summary'>('dashboard');
+  const [propertyTab, setPropertyTab] = useState<'dashboard' | 'room' | 'summary'>('dashboard');
   
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -40,135 +54,129 @@ export default function PropertyDashboardView({
     }
     return false;
   });
-  
-  // Dynamic room instances track per category
-  const [rooms, setRooms] = useState<{ [category: string]: string[] }>({
-    bedroom: ['Bedroom 1'],
-    kitchen: ['Kitchen 1'],
-    bathroom: ['Bathroom 1'],
-    living: ['Living Room 1'],
-    exterior: ['Exterior 1'],
+
+  // Whether this is a real RTB-27 Move-In/Move-Out condition report, or a generic
+  // audit (which stores its room/item checklist under `roomConditions` instead so
+  // it never trips the modal's `!!conditionReport` Move-In/Move-Out UI elsewhere).
+  const isConditionReportMode = !!property.conditionReport;
+  const isReadOnly = isConditionReportMode && property.conditionReport!.phase === 'DONE';
+  const activePhase: 'moveIn' | 'moveOut' =
+    isConditionReportMode
+      ? property.conditionReport!.phase === 'MOVE_IN' ? 'moveIn' : 'moveOut'
+      : 'moveIn';
+  const completedKey = activePhase === 'moveIn' ? 'moveInCompleted' : 'moveOutCompleted';
+
+  // The 13 RTB-27 categories (J. Entry ... V. Storage), each of which can have
+  // 1..N room instances (e.g. a second "Bedroom").
+  const [roomsState, setRoomsState] = useState<ConditionReportRoom[]>(
+    () => property.conditionReport?.rooms ?? property.roomConditions ?? getConditionReportRooms()
+  );
+  const [activeCategoryId, setActiveCategoryId] = useState<string>(RTB27_ROOM_TEMPLATE[0].id);
+  const [activeInstanceId, setActiveInstanceId] = useState<{ [categoryId: string]: string }>(() => {
+    const initialRooms = property.conditionReport?.rooms ?? property.roomConditions ?? getConditionReportRooms();
+    const map: { [categoryId: string]: string } = {};
+    RTB27_ROOM_TEMPLATE.forEach(cat => {
+      const first = initialRooms.find(room => room.categoryId === cat.id);
+      if (first) map[cat.id] = first.id;
+    });
+    return map;
   });
 
-  // Current selected tab for each category
-  const [activeRoomInstances, setActiveRoomInstances] = useState<{ [category: string]: string }>({
-    bedroom: 'Bedroom 1',
-    kitchen: 'Kitchen 1',
-    bathroom: 'Bathroom 1',
-    living: 'Living Room 1',
-    exterior: 'Exterior 1',
-  });
-
-  // Checklist template to duplicate when adding new rooms
-  const templates: { [category: string]: string[] } = {
-    bedroom: [
-      'Egress windows opening & locking properly',
-      'GFCI outlets grounded and functional',
-      'Smoke detector testing and battery verification',
-      'Ceiling fan balance and speed controllers',
-    ],
-    kitchen: [
-      'GFCI outlet within 6 feet of primary sink',
-      'Sink water flow, pressure, and hot/cold line indicators',
-      'Dishwasher air gap and anti-siphon loop secure',
-      'Oven bake/broil elements heat validation',
-    ],
-    bathroom: [
-      'Ventilation exhaust fan operational',
-      'Toilet base sealing and mounting bolts check',
-      'Shower tile backing moisture survey',
-    ],
-    living: [
-      'Wall plaster cracks or foundation shifting clues',
-      'Thermostat and central HVAC air flow register',
-    ],
-    exterior: [
-      'Rainwater gutter clearing and downspout splash blocks',
-      'Siding damage or pest invasion indicators',
-      'Exterior electrical sockets weatherproof covers',
-    ],
-  };
+  const instancesFor = (categoryId: string) => roomsState.filter(room => room.categoryId === categoryId);
+  const activeInstance = roomsState.find(room => room.id === activeInstanceId[activeCategoryId]);
 
   // Custom states for interactive simulation
   const [syncing, setSyncing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  
-  // Room check lists
-  const [checklist, setChecklist] = useState<ChecklistItem[]>([
-    // Bedroom 1
-    { id: 'bed-1', label: 'Egress windows opening & locking properly', category: 'bedroom', status: 'passed', notes: '', roomName: 'Bedroom 1' },
-    { id: 'bed-2', label: 'GFCI outlets grounded and functional', category: 'bedroom', status: 'passed', notes: '', roomName: 'Bedroom 1' },
-    { id: 'bed-3', label: 'Smoke detector testing and battery verification', category: 'bedroom', status: 'pending', notes: '', roomName: 'Bedroom 1' },
-    { id: 'bed-4', label: 'Ceiling fan balance and speed controllers', category: 'bedroom', status: 'passed', notes: '', roomName: 'Bedroom 1' },
-    
-    // Kitchen
-    { id: 'kit-1', label: 'GFCI outlet within 6 feet of primary sink', category: 'kitchen', status: 'passed', notes: '', roomName: 'Kitchen 1' },
-    { id: 'kit-2', label: 'Sink water flow, pressure, and hot/cold line indicators', category: 'kitchen', status: 'failed', notes: 'Leaking under the P-trap valve.', roomName: 'Kitchen 1' },
-    { id: 'kit-3', label: 'Dishwasher air gap and anti-siphon loop secure', category: 'kitchen', status: 'passed', notes: '', roomName: 'Kitchen 1' },
-    { id: 'kit-4', label: 'Oven bake/broil elements heat validation', category: 'kitchen', status: 'passed', notes: '', roomName: 'Kitchen 1' },
+  const [printScope, setPrintScope] = useState<RTB27ReportScope | null>(null);
+  const [printInspection, setPrintInspection] = useState<InspectionItem | null>(null);
 
-    // Bathroom
-    { id: 'bath-1', label: 'Ventilation exhaust fan operational', category: 'bathroom', status: 'passed', notes: '', roomName: 'Bathroom 1' },
-    { id: 'bath-2', label: 'Toilet base sealing and mounting bolts check', category: 'bathroom', status: 'passed', notes: '', roomName: 'Bathroom 1' },
-    { id: 'bath-3', label: 'Shower tile backing moisture survey', category: 'bathroom', status: 'pending', notes: '', roomName: 'Bathroom 1' },
-    
-    // Living Room
-    { id: 'liv-1', label: 'Wall plaster cracks or foundation shifting clues', category: 'living', status: 'passed', notes: '', roomName: 'Living Room 1' },
-    { id: 'liv-2', label: 'Thermostat and central HVAC air flow register', category: 'living', status: 'passed', notes: '', roomName: 'Living Room 1' },
-    
-    // Exterior
-    { id: 'ext-1', label: 'Rainwater gutter clearing and downspout splash blocks', category: 'exterior', status: 'passed', notes: '', roomName: 'Exterior 1' },
-    { id: 'ext-2', label: 'Siding damage or pest invasion indicators', category: 'exterior', status: 'failed', notes: 'Wood rot spotted on siding near north window frame.', roomName: 'Exterior 1' },
-    { id: 'ext-3', label: 'Exterior electrical sockets weatherproof covers', category: 'exterior', status: 'passed', notes: '', roomName: 'Exterior 1' },
-  ]);
+  useEffect(() => {
+    if (!printScope || !printInspection) return;
+    const clearPrint = () => {
+      setPrintScope(null);
+      setPrintInspection(null);
+    };
+    window.addEventListener('afterprint', clearPrint, { once: true });
+    const frame = window.requestAnimationFrame(() => window.requestAnimationFrame(() => window.print()));
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('afterprint', clearPrint);
+    };
+  }, [printScope, printInspection]);
 
-  // States for custom in-app inline Rename and Delete
-  const [editingRoomName, setEditingRoomName] = useState<string | null>(null);
+  // States for custom in-app inline Rename and Delete (keyed by unique room instance id)
+  const [editingRoomId, setEditingRoomId] = useState<string | null>(null);
   const [roomRenameValue, setRoomRenameValue] = useState<string>('');
-  const [deletingRoomName, setDeletingRoomName] = useState<string | null>(null);
+  const [deletingRoomId, setDeletingRoomId] = useState<string | null>(null);
 
-  const handleSaveRename = (oldName: string) => {
+  const handleSaveRename = (roomId: string) => {
+    if (isReadOnly) return;
     const trimmed = roomRenameValue.trim();
-    if (!trimmed) {
-      setEditingRoomName(null);
+    const room = roomsState.find(r => r.id === roomId);
+    if (!trimmed || !room) {
+      setEditingRoomId(null);
       return;
     }
-    if (trimmed === oldName) {
-      setEditingRoomName(null);
+    if (trimmed === room.name) {
+      setEditingRoomId(null);
       return;
     }
-    if (rooms[propertyTab].includes(trimmed)) {
+    if (roomsState.some(r => r.categoryId === room.categoryId && r.id !== roomId && r.name === trimmed)) {
       onTriggerToast(`⚠️ A room with the name "${trimmed}" already exists.`);
       return;
     }
-    // Update roomName for checklist items
-    setChecklist(prev => prev.map(item => {
-      if (item.category === propertyTab && item.roomName === oldName) {
-        return { ...item, roomName: trimmed };
-      }
-      return item;
-    }));
-    // Update rooms list
-    setRooms(prev => ({
-      ...prev,
-      [propertyTab]: prev[propertyTab].map(r => r === oldName ? trimmed : r)
-    }));
-    // Set active room to newName
-    setActiveRoomInstances(prev => ({ ...prev, [propertyTab]: trimmed }));
-    setEditingRoomName(null);
+    setRoomsState(prev => prev.map(r => r.id === roomId ? { ...r, name: trimmed } : r));
+    setEditingRoomId(null);
     onTriggerToast(`✏️ Renamed room to "${trimmed}"`);
   };
 
-  const handleDeleteRoom = (roomName: string) => {
-    // Delete checklist items
-    setChecklist(prev => prev.filter(item => !(item.category === propertyTab && item.roomName === roomName)));
-    // Update rooms list
-    const remaining = rooms[propertyTab].filter(r => r !== roomName);
-    setRooms(prev => ({ ...prev, [propertyTab]: remaining }));
-    // Select first remaining room
-    setActiveRoomInstances(prev => ({ ...prev, [propertyTab]: remaining[0] }));
-    setDeletingRoomName(null);
-    onTriggerToast(`🗑️ Deleted "${roomName}" successfully.`);
+  const handleDeleteRoom = (roomId: string) => {
+    if (isReadOnly) return;
+    const room = roomsState.find(r => r.id === roomId);
+    if (!room) return;
+    const remaining = roomsState.filter(r => r.id !== roomId);
+    setRoomsState(remaining);
+    const siblingsRemaining = remaining.filter(r => r.categoryId === room.categoryId);
+    setActiveInstanceId(prev => ({ ...prev, [room.categoryId]: siblingsRemaining[0]?.id }));
+    setDeletingRoomId(null);
+    onTriggerToast(`🗑️ Deleted "${room.name}" successfully.`);
+  };
+
+  const handleAddRoomInstance = (categoryId: string) => {
+    if (isReadOnly) return;
+    const newRoom = createRoomInstance(categoryId, roomsState);
+    setRoomsState(prev => [...prev, newRoom]);
+    setActiveInstanceId(prev => ({ ...prev, [categoryId]: newRoom.id }));
+    onTriggerToast(`➕ Added and opened "${newRoom.name}"!`);
+  };
+
+  const handleUpdateItemCode = (roomId: string, itemIndex: number, code: ConditionCode | undefined) => {
+    setRoomsState(prev => prev.map(room => room.id !== roomId ? room : {
+      ...room,
+      items: room.items.map((item, idx) => idx !== itemIndex ? item : { ...item, [activePhase]: { ...item[activePhase], code } })
+    }));
+  };
+
+  const handleUpdateItemComment = (roomId: string, itemIndex: number, comment: string) => {
+    setRoomsState(prev => prev.map(room => room.id !== roomId ? room : {
+      ...room,
+      items: room.items.map((item, idx) => idx !== itemIndex ? item : { ...item, [activePhase]: { ...item[activePhase], comment } })
+    }));
+  };
+
+  const handleToggleRoomComplete = () => {
+    if (isReadOnly || !activeInstance) return;
+    setRoomsState(prev => prev.map(r => r.id === activeInstance.id ? { ...r, [completedKey]: !r[completedKey] } : r));
+  };
+
+  const persistRoomsState = (rooms: ConditionReportRoom[] = roomsState) => {
+    onSaveInspection(
+      property.id,
+      isConditionReportMode
+        ? { conditionReport: { ...property.conditionReport!, rooms } }
+        : { roomConditions: rooms }
+    );
   };
 
   // General findings notes (can be updated via Voice or quick taps)
@@ -186,10 +194,12 @@ export default function PropertyDashboardView({
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [selectedZoomPhoto, setSelectedZoomPhoto] = useState<string | null>(null);
-  const [photoTargetItemId, setPhotoTargetItemId] = useState<string | null>(null);
+  const [photoTargetItem, setPhotoTargetItem] = useState<{ roomId: string; itemIndex: number } | null>(null);
+  const [pendingItemUploadTarget, setPendingItemUploadTarget] = useState<{ roomId: string; itemIndex: number } | null>(null);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const itemFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     return () => {
@@ -199,8 +209,8 @@ export default function PropertyDashboardView({
     };
   }, [stream]);
 
-  const startCamera = async (targetItemId?: string) => {
-    setPhotoTargetItemId(targetItemId || null);
+  const startCamera = async (target?: { roomId: string; itemIndex: number }) => {
+    setPhotoTargetItem(target || null);
     setCameraError(null);
     try {
       const mediaStream = await navigator.mediaDevices.getUserMedia({
@@ -240,21 +250,23 @@ export default function PropertyDashboardView({
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         try {
           const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-          setPhotos(prev => [...prev, dataUrl]);
-          
-          if (photoTargetItemId) {
-            // Append a note that a photo proof was attached for this item
-            setChecklist(prev => prev.map(item => {
-              if (item.id === photoTargetItemId) {
-                const currentNotes = item.notes ? item.notes.trim() : '';
-                const proofLabel = `[📸 Defect Photo Proof Attached]`;
-                const nextNotes = currentNotes.includes(proofLabel) ? currentNotes : `${currentNotes} ${proofLabel}`.trim();
-                return { ...item, notes: nextNotes };
-              }
-              return item;
+
+          if (photoTargetItem) {
+            const target = photoTargetItem;
+            setRoomsState(prev => prev.map(room => {
+              if (room.id !== target.roomId) return room;
+              return {
+                ...room,
+                items: room.items.map((item, idx) => {
+                  if (idx !== target.itemIndex) return item;
+                  const condition = item[activePhase];
+                  return { ...item, [activePhase]: { ...condition, photos: [...(condition.photos || []), dataUrl] } };
+                })
+              };
             }));
-            onTriggerToast("📸 Photo captured and associated with this defect checklist item!");
+            onTriggerToast("📸 Photo captured and attached to this item!");
           } else {
+            setPhotos(prev => [...prev, dataUrl]);
             onTriggerToast("📸 Property photo captured and attached!");
           }
           
@@ -286,29 +298,69 @@ export default function PropertyDashboardView({
     }
   };
 
+  const triggerItemPhotoUpload = (roomId: string, itemIndex: number) => {
+    setPendingItemUploadTarget({ roomId, itemIndex });
+    itemFileInputRef.current?.click();
+  };
+
+  const handleItemFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    const target = pendingItemUploadTarget;
+    if (files && files.length > 0 && target) {
+      Array.from(files).forEach((file: File) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (typeof reader.result === 'string') {
+            const dataUrl = reader.result as string;
+            setRoomsState(prev => prev.map(room => {
+              if (room.id !== target.roomId) return room;
+              return {
+                ...room,
+                items: room.items.map((item, idx) => {
+                  if (idx !== target.itemIndex) return item;
+                  const condition = item[activePhase];
+                  return { ...item, [activePhase]: { ...condition, photos: [...(condition.photos || []), dataUrl] } };
+                })
+              };
+            }));
+            onTriggerToast(`📎 Photo "${file.name}" attached to item!`);
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+    if (e.target) {
+      e.target.value = '';
+    }
+    setPendingItemUploadTarget(null);
+  };
+
   const deletePhoto = (index: number) => {
     setPhotos(prev => prev.filter((_, i) => i !== index));
     onTriggerToast("🗑️ Photo removed from attachments.");
   };
 
-  // Derive dynamic calculations
-  const totalItems = checklist.length;
-  const passedItems = checklist.filter(item => item.status === 'passed').length;
-  const progressPercent = Math.round((passedItems / totalItems) * 100);
+  // Derive dynamic calculations across all categories/instances
+  const allItemEntries = roomsState.flatMap(room => room.items.map((item, itemIndex) => ({ room, item, itemIndex })));
+  const totalItems = allItemEntries.length;
+  const passedItems = allItemEntries.filter(({ item }) => !!item[activePhase].code).length;
+  const progressPercent = totalItems > 0 ? Math.round((passedItems / totalItems) * 100) : 0;
+  const flaggedConditions = allItemEntries.filter(({ item }) => item[activePhase].code && item[activePhase].code !== 'V');
 
-  const getCategoryStatusBadge = (category: string) => {
-    const items = checklist.filter(item => item.category === category);
-    const failed = items.filter(item => item.status === 'failed').length;
-    const pending = items.filter(item => item.status === 'pending').length;
+  const getCategoryStatusBadge = (categoryId: string) => {
+    const instances = instancesFor(categoryId);
+    const items = instances.flatMap(room => room.items);
+    const flagged = items.filter(item => item[activePhase].code && item[activePhase].code !== 'V').length;
+    const incomplete = instances.filter(room => !room[completedKey]).length;
     
-    if (failed > 0) {
+    if (flagged > 0) {
       return (
         <span className="text-[9px] bg-rose-500/20 text-rose-300 px-2 py-0.5 rounded-md font-extrabold shrink-0">
-          Failed ({failed})
+          Flagged ({flagged})
         </span>
       );
     }
-    if (pending > 0) {
+    if (incomplete > 0) {
       return (
         <span className="text-[9px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-md font-extrabold shrink-0">
           Pending
@@ -317,18 +369,19 @@ export default function PropertyDashboardView({
     }
     return (
       <span className="text-[9px] bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-md font-extrabold shrink-0">
-        Passed
+        Complete
       </span>
     );
   };
 
-  const getCategoryStatusDot = (category: string) => {
-    const items = checklist.filter(item => item.category === category);
-    const failed = items.filter(item => item.status === 'failed').length;
-    const pending = items.filter(item => item.status === 'pending').length;
+  const getCategoryStatusDot = (categoryId: string) => {
+    const instances = instancesFor(categoryId);
+    const items = instances.flatMap(room => room.items);
+    const flagged = items.filter(item => item[activePhase].code && item[activePhase].code !== 'V').length;
+    const incomplete = instances.filter(room => !room[completedKey]).length;
     
-    if (failed > 0) return 'bg-rose-500';
-    if (pending > 0) return 'bg-amber-400';
+    if (flagged > 0) return 'bg-rose-500';
+    if (incomplete > 0) return 'bg-amber-400';
     return 'bg-emerald-500';
   };
 
@@ -338,26 +391,6 @@ export default function PropertyDashboardView({
       setSyncing(false);
       onTriggerToast("🔄 Real-time data sync completed successfully! All records verified.");
     }, 1500);
-  };
-
-  const handleToggleChecklistStatus = (id: string) => {
-    setChecklist(prev => prev.map(item => {
-      if (item.id === id) {
-        const nextStatus: 'passed' | 'failed' | 'pending' = 
-          item.status === 'pending' ? 'passed' : item.status === 'passed' ? 'failed' : 'pending';
-        return { ...item, status: nextStatus };
-      }
-      return item;
-    }));
-  };
-
-  const handleUpdateChecklistNotes = (id: string, notes: string) => {
-    setChecklist(prev => prev.map(item => {
-      if (item.id === id) {
-        return { ...item, notes };
-      }
-      return item;
-    }));
   };
 
   // Mock voice recognition for local testing
@@ -387,20 +420,49 @@ export default function PropertyDashboardView({
   const handleExitAudit = () => {
     onSaveInspection(property.id, {
       photos: photos,
-      findings: findings
+      findings: findings,
+      ...(isConditionReportMode ? { conditionReport: { ...property.conditionReport!, rooms: roomsState } } : { roomConditions: roomsState })
     });
     onBack();
   };
 
+  const handleSaveAndContinue = () => {
+    persistRoomsState();
+    const categories = RTB27_ROOM_TEMPLATE.map(cat => cat.id);
+    const currentIndex = categories.indexOf(activeCategoryId);
+    const nextCategoryId = categories[currentIndex + 1];
+    if (nextCategoryId) {
+      setActiveCategoryId(nextCategoryId);
+    } else {
+      setPropertyTab('summary');
+    }
+    onTriggerToast("💾 Progress saved. Advancing checklist...");
+  };
+
   const handleSubmitFinalReport = () => {
+    if (isConditionReportMode && property.conditionReport!.phase !== 'DONE') {
+      onTriggerToast('Complete and sign both the Move-In and Move-Out phases before submitting the final RTB-27 report.');
+      return;
+    }
     onSaveInspection(property.id, {
       status: 'COMPLETED',
-      score: Math.max(70, Math.round(100 - (checklist.filter(i => i.status === 'failed').length * 8))),
+      score: Math.max(70, Math.round(100 - (flaggedConditions.length * 8))),
       findings: findings,
-      photos: photos
+      photos: photos,
+      ...(isConditionReportMode ? { conditionReport: { ...property.conditionReport!, rooms: roomsState } } : { roomConditions: roomsState })
     });
     onTriggerToast(`🎉 Inspection Report for "${property.propertyName}" has been finalized and submitted to State Records.`);
     setPropertyTab('dashboard');
+  };
+
+  const handlePrintConditionReport = () => {
+    if (!property.conditionReport) return;
+    const report: ConditionReport = { ...property.conditionReport, rooms: roomsState };
+    const scope: RTB27ReportScope = report.phase === 'DONE' ? 'FULL' : 'MOVE_IN';
+    onSaveInspection(property.id, { conditionReport: report });
+    setPrintInspection({ ...property, conditionReport: report });
+    setPrintScope(scope);
+    onTriggerToast(`Preparing ${scope === 'FULL' ? 'full' : 'Move-In'} RTB-27 PDF. Choose “Save as PDF” in the print dialog.`);
   };
 
   // Static reports list under the selected property context
@@ -411,10 +473,10 @@ export default function PropertyDashboardView({
   ];
 
   return (
-    <div className="flex flex-col md:flex-row min-h-screen bg-slate-50 text-slate-800 antialiased font-sans">
+    <div className="flex flex-col md:flex-row min-h-screen md:fixed md:inset-0 md:z-[80] md:overflow-hidden bg-slate-50 text-slate-800 antialiased font-sans">
       
       {/* Property-Scoped Sidebar Navigation */}
-      <aside className={`w-full md:flex flex-col shrink-0 border-r border-indigo-950 shadow-2xl relative transition-all duration-300 ease-in-out bg-[#001c66] text-slate-100 ${isSidebarCollapsed ? 'md:w-[76px]' : 'md:w-[280px]'}`}>
+      <aside className={`w-full md:flex flex-col shrink-0 border-r border-indigo-950 shadow-2xl relative transition-all duration-300 ease-in-out bg-[#001c66] text-slate-100 md:h-full md:overflow-hidden ${isSidebarCollapsed ? 'md:w-[76px]' : 'md:w-[280px]'}`}>
         
         {/* Sidebar Header */}
         {isSidebarCollapsed ? (
@@ -459,7 +521,7 @@ export default function PropertyDashboardView({
         )}
 
         {/* Sidebar Navigation items */}
-        <nav className={`flex-1 p-4 ${isSidebarCollapsed ? 'space-y-4 px-2' : 'space-y-1.5'}`}>
+        <nav className={`flex-1 p-4 overflow-y-auto scrollbar-thin-dark ${isSidebarCollapsed ? 'space-y-4 px-2' : 'space-y-1.5'}`}>
           {isSidebarCollapsed ? (
             <>
               <button
@@ -474,80 +536,27 @@ export default function PropertyDashboardView({
                 <Sliders className="w-5 h-5 shrink-0" />
               </button>
 
-              <button
-                onClick={() => setPropertyTab('bedroom')}
-                title={`Bedrooms (${rooms.bedroom.length})`}
-                className={`w-full text-center py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center relative ${
-                  propertyTab === 'bedroom' 
-                    ? 'bg-indigo-600/50 text-white shadow-md' 
-                    : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
-                }`}
-              >
-                <div className="relative">
-                  <Home className="w-5 h-5 text-indigo-300" />
-                  <span className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border-2 border-[#001c66] ${getCategoryStatusDot('bedroom')}`} />
-                </div>
-              </button>
-
-              <button
-                onClick={() => setPropertyTab('kitchen')}
-                title={`Kitchens (${rooms.kitchen.length})`}
-                className={`w-full text-center py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center relative ${
-                  propertyTab === 'kitchen' 
-                    ? 'bg-indigo-600/50 text-white shadow-md' 
-                    : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
-                }`}
-              >
-                <div className="relative">
-                  <Utensils className="w-5 h-5 text-indigo-300" />
-                  <span className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border-2 border-[#001c66] ${getCategoryStatusDot('kitchen')}`} />
-                </div>
-              </button>
-
-              <button
-                onClick={() => setPropertyTab('bathroom')}
-                title={`Bathrooms (${rooms.bathroom.length})`}
-                className={`w-full text-center py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center relative ${
-                  propertyTab === 'bathroom' 
-                    ? 'bg-indigo-600/50 text-white shadow-md' 
-                    : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
-                }`}
-              >
-                <div className="relative">
-                  <Bath className="w-5 h-5 text-indigo-300" />
-                  <span className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border-2 border-[#001c66] ${getCategoryStatusDot('bathroom')}`} />
-                </div>
-              </button>
-
-              <button
-                onClick={() => setPropertyTab('living')}
-                title={`Living Rooms (${rooms.living.length})`}
-                className={`w-full text-center py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center relative ${
-                  propertyTab === 'living' 
-                    ? 'bg-indigo-600/50 text-white shadow-md' 
-                    : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
-                }`}
-              >
-                <div className="relative">
-                  <Tv className="w-5 h-5 text-indigo-300" />
-                  <span className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border-2 border-[#001c66] ${getCategoryStatusDot('living')}`} />
-                </div>
-              </button>
-
-              <button
-                onClick={() => setPropertyTab('exterior')}
-                title={`Exteriors (${rooms.exterior.length})`}
-                className={`w-full text-center py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center relative ${
-                  propertyTab === 'exterior' 
-                    ? 'bg-indigo-600/50 text-white shadow-md' 
-                    : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
-                }`}
-              >
-                <div className="relative">
-                  <Cloud className="w-5 h-5 text-indigo-300" />
-                  <span className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border-2 border-[#001c66] ${getCategoryStatusDot('exterior')}`} />
-                </div>
-              </button>
+              {RTB27_ROOM_TEMPLATE.map(category => {
+                const Icon = getRoomIcon(category.name);
+                const instanceCount = instancesFor(category.id).length;
+                return (
+                  <button
+                    key={category.id}
+                    onClick={() => { setActiveCategoryId(category.id); setPropertyTab('room'); }}
+                    title={`${category.id}. ${category.name}${instanceCount > 1 ? ` (${instanceCount})` : ''}`}
+                    className={`w-full text-center py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center relative ${
+                      propertyTab === 'room' && activeCategoryId === category.id
+                        ? 'bg-indigo-600/50 text-white shadow-md' 
+                        : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
+                    }`}
+                  >
+                    <div className="relative">
+                      <Icon className="w-5 h-5 text-indigo-300" />
+                      <span className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border-2 border-[#001c66] ${getCategoryStatusDot(category.id)}`} />
+                    </div>
+                  </button>
+                );
+              })}
 
               <button
                 onClick={() => setPropertyTab('summary')}
@@ -579,80 +588,27 @@ export default function PropertyDashboardView({
                 <span className="text-[9px] font-extrabold tracking-widest text-indigo-400 uppercase">Room-By-Room Audits</span>
               </div>
 
-              <button
-                onClick={() => setPropertyTab('bedroom')}
-                className={`w-full text-left px-4 py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-between ${
-                  propertyTab === 'bedroom' 
-                    ? 'bg-indigo-600/50 text-white border-l-4 border-white shadow-md' 
-                    : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Home className="w-4 h-4 text-indigo-300" />
-                  <span>Bedrooms ({rooms.bedroom.length})</span>
-                </div>
-                {getCategoryStatusBadge('bedroom')}
-              </button>
-
-              <button
-                onClick={() => setPropertyTab('kitchen')}
-                className={`w-full text-left px-4 py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-between ${
-                  propertyTab === 'kitchen' 
-                    ? 'bg-indigo-600/50 text-white border-l-4 border-white shadow-md' 
-                    : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Utensils className="w-4 h-4 text-indigo-300" />
-                  <span>Kitchens ({rooms.kitchen.length})</span>
-                </div>
-                {getCategoryStatusBadge('kitchen')}
-              </button>
-
-              <button
-                onClick={() => setPropertyTab('bathroom')}
-                className={`w-full text-left px-4 py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-between ${
-                  propertyTab === 'bathroom' 
-                    ? 'bg-indigo-600/50 text-white border-l-4 border-white shadow-md' 
-                    : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Bath className="w-4 h-4 text-indigo-300" />
-                  <span>Bathrooms ({rooms.bathroom.length})</span>
-                </div>
-                {getCategoryStatusBadge('bathroom')}
-              </button>
-
-              <button
-                onClick={() => setPropertyTab('living')}
-                className={`w-full text-left px-4 py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-between ${
-                  propertyTab === 'living' 
-                    ? 'bg-indigo-600/50 text-white border-l-4 border-white shadow-md' 
-                    : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Tv className="w-4 h-4 text-indigo-300" />
-                  <span>Living Rooms ({rooms.living.length})</span>
-                </div>
-                {getCategoryStatusBadge('living')}
-              </button>
-
-              <button
-                onClick={() => setPropertyTab('exterior')}
-                className={`w-full text-left px-4 py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-between ${
-                  propertyTab === 'exterior' 
-                    ? 'bg-indigo-600/50 text-white border-l-4 border-white shadow-md' 
-                    : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Cloud className="w-4 h-4 text-indigo-300" />
-                  <span>Exteriors ({rooms.exterior.length})</span>
-                </div>
-                {getCategoryStatusBadge('exterior')}
-              </button>
+              {RTB27_ROOM_TEMPLATE.map(category => {
+                const Icon = getRoomIcon(category.name);
+                const instanceCount = instancesFor(category.id).length;
+                return (
+                  <button
+                    key={category.id}
+                    onClick={() => { setActiveCategoryId(category.id); setPropertyTab('room'); }}
+                    className={`w-full text-left px-4 py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-between ${
+                      propertyTab === 'room' && activeCategoryId === category.id
+                        ? 'bg-indigo-600/50 text-white border-l-4 border-white shadow-md' 
+                        : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <Icon className="w-4 h-4 text-indigo-300" />
+                      <span>{category.id}. {category.name}{instanceCount > 1 ? ` (${instanceCount})` : ''}</span>
+                    </div>
+                    {getCategoryStatusBadge(category.id)}
+                  </button>
+                );
+              })}
 
               <div className="pt-3 pb-1.5 px-4">
                 <span className="text-[9px] font-extrabold tracking-widest text-indigo-400 uppercase">Final Certification</span>
@@ -696,7 +652,7 @@ export default function PropertyDashboardView({
       </aside>
 
       {/* Main Panel Content Area */}
-      <main className="flex-1 p-6 sm:p-8 md:p-10 max-h-screen overflow-y-auto">
+      <main className="flex-1 p-6 sm:p-8 md:p-10 md:h-full md:overflow-y-auto">
         
         {/* TOP PROPERTY ROW HEADER */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 border-b border-slate-200 pb-6 mb-8">
@@ -711,6 +667,17 @@ export default function PropertyDashboardView({
 
           {/* Sync & Avatar Controls */}
           <div className="flex items-center gap-3 self-start sm:self-auto">
+            {isConditionReportMode && (
+              <button
+                type="button"
+                onClick={handlePrintConditionReport}
+                className="px-4 h-11 bg-[#00288e] hover:bg-[#001d6e] text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center gap-2 cursor-pointer"
+                title="Print or save the current RTB-27 report as PDF"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Save PDF</span>
+              </button>
+            )}
             <button 
               onClick={handleSyncData}
               disabled={syncing}
@@ -794,6 +761,14 @@ export default function PropertyDashboardView({
                             onChange={handleFileUpload} 
                             className="hidden" 
                           />
+                          <input 
+                            type="file" 
+                            ref={itemFileInputRef} 
+                            accept="image/*" 
+                            multiple 
+                            onChange={handleItemFileUpload} 
+                            className="hidden" 
+                          />
                         </div>
                       </div>
 
@@ -835,7 +810,7 @@ export default function PropertyDashboardView({
                   {/* Actions Row */}
                   <div className="flex items-center gap-3 pt-2">
                     <button 
-                      onClick={() => setPropertyTab('bedroom')}
+                      onClick={() => setPropertyTab('room')}
                       className="h-11 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold px-6 rounded-xl shadow-lg shadow-indigo-900/10 flex items-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer"
                     >
                       <span>Continue</span>
@@ -861,7 +836,7 @@ export default function PropertyDashboardView({
 
                 <button
                   onClick={() => {
-                    setPropertyTab('bedroom');
+                    setPropertyTab('room');
                     onTriggerToast("🚀 Switched focus to room audit checklists!");
                   }}
                   className="w-full p-4 bg-[#1e3a8a] hover:bg-indigo-950 text-white text-left rounded-2xl border border-indigo-900/50 flex items-center gap-4 transition-all hover:translate-x-1 cursor-pointer"
@@ -1058,7 +1033,16 @@ export default function PropertyDashboardView({
         )}
 
         {/* ROOM CHECKLIST AUDIT PAGES */}
-        {(propertyTab === 'bedroom' || propertyTab === 'kitchen' || propertyTab === 'bathroom' || propertyTab === 'living' || propertyTab === 'exterior') && (
+        {propertyTab === 'room' && (() => {
+          const category = RTB27_ROOM_TEMPLATE.find(c => c.id === activeCategoryId)!;
+          const instances = instancesFor(activeCategoryId);
+          const room = activeInstance ?? instances[0];
+          const roomPassed = room ? room.items.filter(i => !!i[activePhase].code).length : 0;
+          const roomTotal = room ? room.items.length : 0;
+          const categoryItems = instances.flatMap(r => r.items);
+          const categoryPassed = categoryItems.filter(i => !!i[activePhase].code).length;
+
+          return (
           <div className="space-y-6 animate-fade-in">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
               <div>
@@ -1066,10 +1050,10 @@ export default function PropertyDashboardView({
                   Active Audit Area
                 </span>
                 <h2 className="text-2xl font-black text-slate-950 mt-2 uppercase tracking-tight">
-                  {propertyTab === 'bedroom' ? 'Bedroom' : propertyTab === 'kitchen' ? 'Kitchen' : propertyTab === 'bathroom' ? 'Bathroom' : propertyTab === 'living' ? 'Living Room' : 'Exterior'} Audits
+                  {category.id}. {category.name} Audits
                 </h2>
                 <p className="text-xs text-slate-500 font-medium mt-1">
-                  Tap any task below to toggle certification status. Add notes directly. Use tabs below to manage dynamic rooms.
+                  Set a condition code for each item below. Use tabs to manage dynamic room instances of this category.
                 </p>
               </div>
 
@@ -1078,37 +1062,46 @@ export default function PropertyDashboardView({
                 <div className="text-right bg-indigo-50/50 p-3 rounded-xl border border-indigo-100">
                   <span className="text-[10px] font-bold text-indigo-600 block uppercase">Selected Room</span>
                   <strong className="text-sm font-black text-[#00288e] block">
-                    {activeRoomInstances[propertyTab]}: {checklist.filter(i => i.category === propertyTab && i.roomName === activeRoomInstances[propertyTab] && i.status === 'passed').length} / {checklist.filter(i => i.category === propertyTab && i.roomName === activeRoomInstances[propertyTab]).length}
+                    {room ? `${room.name}: ${roomPassed} / ${roomTotal}` : '—'}
                   </strong>
                 </div>
                 <div className="text-right bg-slate-50 p-3 rounded-xl border border-slate-100">
                   <span className="text-[10px] font-bold text-slate-400 block uppercase">Category Scope</span>
                   <strong className="text-sm font-black text-slate-700 block">
-                    {checklist.filter(i => i.category === propertyTab && i.status === 'passed').length} / {checklist.filter(i => i.category === propertyTab).length} Certified
+                    {categoryPassed} / {categoryItems.length} Certified
                   </strong>
                 </div>
               </div>
             </div>
 
-            {/* Dynamic Room Tabs Bar */}
+            {/* Condition Code Legend */}
+            <div className="flex flex-wrap items-center gap-2 bg-white border border-slate-200 rounded-2xl p-4">
+              <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest mr-2">Legend</span>
+              {CONDITION_CODE_OPTIONS.map(opt => (
+                <span key={opt.code} className="text-[10px] font-bold text-slate-600 bg-slate-50 border border-slate-200 px-2 py-1 rounded-md">
+                  {opt.code} = {opt.label}
+                </span>
+              ))}
+            </div>
+
+            {/* Dynamic Room Instance Tabs Bar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-3">
               <div className="flex flex-wrap items-center gap-2">
-                {rooms[propertyTab].map((roomName) => {
-                  const isActive = activeRoomInstances[propertyTab] === roomName;
-                  const roomItems = checklist.filter(i => i.category === propertyTab && i.roomName === roomName);
-                  const roomPassed = roomItems.filter(i => i.status === 'passed').length;
-                  const roomFailed = roomItems.filter(i => i.status === 'failed').length;
-                  const roomPending = roomItems.filter(i => i.status === 'pending').length;
+                {instances.map((instance) => {
+                  const isActive = room?.id === instance.id;
+                  const instanceItems = instance.items;
+                  const flagged = instanceItems.filter(i => i[activePhase].code && i[activePhase].code !== 'V').length;
+                  const incomplete = !instance[completedKey];
 
-                  const isEditing = editingRoomName === roomName;
-                  const isDeleting = deletingRoomName === roomName;
+                  const isEditing = editingRoomId === instance.id;
+                  const isDeleting = deletingRoomId === instance.id;
 
                   return (
                     <div 
-                      key={roomName}
+                      key={instance.id}
                       onClick={() => {
                         if (!isEditing && !isDeleting) {
-                          setActiveRoomInstances(prev => ({ ...prev, [propertyTab]: roomName }));
+                          setActiveInstanceId(prev => ({ ...prev, [activeCategoryId]: instance.id }));
                         }
                       }}
                       className={`group relative flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
@@ -1124,15 +1117,15 @@ export default function PropertyDashboardView({
                             value={roomRenameValue}
                             onChange={(e) => setRoomRenameValue(e.target.value)}
                             onKeyDown={(e) => {
-                              if (e.key === 'Enter') handleSaveRename(roomName);
-                              if (e.key === 'Escape') setEditingRoomName(null);
+                              if (e.key === 'Enter') handleSaveRename(instance.id);
+                              if (e.key === 'Escape') setEditingRoomId(null);
                             }}
                             className="bg-white text-slate-800 px-2 py-1 rounded-lg text-xs font-bold w-28 focus:outline-none focus:ring-2 focus:ring-indigo-500 border border-slate-300"
                             autoFocus
                           />
                           <button
                             type="button"
-                            onClick={() => handleSaveRename(roomName)}
+                            onClick={() => handleSaveRename(instance.id)}
                             className="p-1 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg transition-colors cursor-pointer flex items-center justify-center"
                             title="Save"
                           >
@@ -1140,7 +1133,7 @@ export default function PropertyDashboardView({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setEditingRoomName(null)}
+                            onClick={() => setEditingRoomId(null)}
                             className="p-1 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg transition-colors cursor-pointer flex items-center justify-center"
                             title="Cancel"
                           >
@@ -1152,14 +1145,14 @@ export default function PropertyDashboardView({
                           <span className={isActive ? 'text-indigo-100' : 'text-slate-500'}>Delete?</span>
                           <button
                             type="button"
-                            onClick={() => handleDeleteRoom(roomName)}
+                            onClick={() => handleDeleteRoom(instance.id)}
                             className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded font-black text-[10px] transition-colors cursor-pointer"
                           >
                             Yes
                           </button>
                           <button
                             type="button"
-                            onClick={() => setDeletingRoomName(null)}
+                            onClick={() => setDeletingRoomId(null)}
                             className={`px-2 py-0.5 rounded font-black text-[10px] transition-colors cursor-pointer ${
                               isActive ? 'bg-indigo-700 text-white hover:bg-indigo-800' : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
                             }`}
@@ -1169,27 +1162,27 @@ export default function PropertyDashboardView({
                         </div>
                       ) : (
                         <>
-                          <span>{roomName}</span>
+                          <span>{instance.name}</span>
 
                           {/* Micro inline dot indicator */}
                           <span className={`w-2 h-2 rounded-full ${
-                            roomFailed > 0 
+                            flagged > 0 
                               ? 'bg-rose-500' 
-                              : roomPending > 0 
+                              : incomplete 
                               ? 'bg-amber-400' 
                               : 'bg-emerald-500'
                           }`} />
 
                           {/* Tool Actions inside the tab */}
-                          <div className="flex items-center gap-1.5 ml-1.5 pl-1.5 border-l border-slate-200/30">
+                          {!isReadOnly && <div className="flex items-center gap-1.5 ml-1.5 pl-1.5 border-l border-slate-200/30">
                             <button
                               type="button"
                               title="Rename Room"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setRoomRenameValue(roomName);
-                                setEditingRoomName(roomName);
-                                setDeletingRoomName(null);
+                                setRoomRenameValue(instance.name);
+                                setEditingRoomId(instance.id);
+                                setDeletingRoomId(null);
                               }}
                               className={`p-1 rounded-md transition-all text-xs flex items-center justify-center border ${
                                 isActive 
@@ -1200,14 +1193,14 @@ export default function PropertyDashboardView({
                               <PenTool className="w-3 h-3" />
                             </button>
 
-                            {rooms[propertyTab].length > 1 && (
+                            {instances.length > 1 && (
                               <button
                                 type="button"
                                 title="Delete Room"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setDeletingRoomName(roomName);
-                                  setEditingRoomName(null);
+                                  setDeletingRoomId(instance.id);
+                                  setEditingRoomId(null);
                                 }}
                                 className={`p-1 rounded-md transition-all text-xs flex items-center justify-center border ${
                                   isActive 
@@ -1218,7 +1211,7 @@ export default function PropertyDashboardView({
                                 <Trash2 className="w-3 h-3" />
                               </button>
                             )}
-                          </div>
+                          </div>}
                         </>
                       )}
                     </div>
@@ -1227,127 +1220,127 @@ export default function PropertyDashboardView({
               </div>
 
               {/* Add Room Button */}
-              <button
-                type="button"
-                onClick={() => {
-                  const labelMap: { [key: string]: string } = {
-                    bedroom: 'Bedroom',
-                    kitchen: 'Kitchen',
-                    bathroom: 'Bathroom',
-                    living: 'Living Room',
-                    exterior: 'Exterior'
-                  };
-                  const baseLabel = labelMap[propertyTab] || 'Room';
-                  // Calculate next suffix number
-                  let nextNum = 1;
-                  while (rooms[propertyTab].includes(`${baseLabel} ${nextNum}`)) {
-                    nextNum++;
-                  }
-                  const newName = `${baseLabel} ${nextNum}`;
-
-                  // Duplicate checklist items from templates
-                  const newItems = templates[propertyTab].map((label, index) => ({
-                    id: `${propertyTab}-${Date.now()}-${index}-${Math.random().toString(36).substring(2, 6)}`,
-                    label,
-                    category: propertyTab,
-                    status: 'pending' as const,
-                    notes: '',
-                    roomName: newName
-                  }));
-
-                  setChecklist(prev => [...prev, ...newItems]);
-                  setRooms(prev => ({
-                    ...prev,
-                    [propertyTab]: [...prev[propertyTab], newName]
-                  }));
-                  setActiveRoomInstances(prev => ({
-                    ...prev,
-                    [propertyTab]: newName
-                  }));
-                  onTriggerToast(`➕ Added and opened "${newName}"!`);
-                }}
-                className="h-9 px-4 bg-indigo-50 hover:bg-indigo-100 text-[#00288e] text-xs font-black rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer border border-indigo-100 shrink-0"
-              >
-                <span>+ Add {propertyTab === 'bedroom' ? 'Bedroom' : propertyTab === 'kitchen' ? 'Kitchen' : propertyTab === 'bathroom' ? 'Bathroom' : propertyTab === 'living' ? 'Living Room' : 'Exterior'}</span>
-              </button>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={() => handleAddRoomInstance(activeCategoryId)}
+                  className="h-9 px-4 bg-indigo-50 hover:bg-indigo-100 text-[#00288e] text-xs font-black rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer border border-indigo-100 shrink-0"
+                >
+                  <span>+ Add {category.name}</span>
+                </button>
+              )}
             </div>
 
-            {/* Checklist Loop */}
+            {/* Mark Room Complete toggle */}
+            {room && !isReadOnly && (
+              <div className="flex items-center justify-between bg-white border border-slate-200 rounded-2xl p-4">
+                <span className="text-xs font-bold text-slate-600">
+                  Mark <strong>{room.name}</strong> as complete for the {activePhase === 'moveIn' ? 'Move-In' : 'Move-Out'} phase
+                </span>
+                <button
+                  type="button"
+                  onClick={handleToggleRoomComplete}
+                  className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                    room[completedKey]
+                      ? 'bg-emerald-500 text-white hover:bg-emerald-600'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {room[completedKey] ? '✓ Room Complete' : 'Mark Complete'}
+                </button>
+              </div>
+            )}
+
+            {/* Item Rows */}
             <div className="space-y-4">
-              {checklist
-                .filter(item => item.category === propertyTab && item.roomName === activeRoomInstances[propertyTab])
-                .map(item => (
+              {room && room.items.map((item, itemIndex) => {
+                const condition = item[activePhase];
+                const isFlagged = !!condition.code && condition.code !== 'V';
+                return (
                   <div 
-                    key={item.id}
+                    key={itemIndex}
                     className="bg-white border border-slate-200 hover:border-indigo-100 rounded-2xl p-5 shadow-xs flex flex-col md:flex-row gap-4 items-start md:items-center justify-between transition-all"
                   >
-                    <div className="flex items-start gap-4">
-                      {/* Check box indicator */}
-                      <button
-                        onClick={() => handleToggleChecklistStatus(item.id)}
-                        className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 cursor-pointer transition-all ${
-                          item.status === 'passed'
-                            ? 'bg-emerald-500 border-emerald-500 text-white'
-                            : item.status === 'failed'
-                            ? 'bg-rose-500 border-rose-500 text-white'
-                            : 'bg-white border-slate-300 text-slate-300'
+                    <div className="flex items-start gap-4 md:w-64 shrink-0">
+                      <select
+                        value={condition.code || ''}
+                        onChange={(e) => handleUpdateItemCode(room.id, itemIndex, (e.target.value || undefined) as ConditionCode | undefined)}
+                        disabled={isReadOnly}
+                        className={`w-20 rounded-lg border-2 text-center text-xs font-black py-2 cursor-pointer focus:outline-none ${
+                          isFlagged
+                            ? 'bg-rose-50 border-rose-300 text-rose-700'
+                            : condition.code === 'V'
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                            : 'bg-white border-slate-300 text-slate-400'
                         }`}
                       >
-                        {item.status === 'passed' && <Check className="w-4 h-4" />}
-                        {item.status === 'failed' && <X className="w-4 h-4" />}
-                        {item.status === 'pending' && <Clock className="w-3.5 h-3.5" />}
-                      </button>
+                        <option value="">–</option>
+                        {CONDITION_CODE_OPTIONS.map(opt => (
+                          <option key={opt.code} value={opt.code}>{opt.code}</option>
+                        ))}
+                      </select>
 
                       <div>
                         <p className="font-bold text-slate-900 text-sm sm:text-base">{item.label}</p>
                         <span className={`inline-block text-[9px] font-black uppercase tracking-wider mt-1.5 px-2 py-0.5 rounded ${
-                          item.status === 'passed'
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : item.status === 'failed'
+                          isFlagged
                             ? 'bg-rose-50 text-rose-700'
+                            : condition.code === 'V'
+                            ? 'bg-emerald-50 text-emerald-700'
                             : 'bg-slate-100 text-slate-600'
                         }`}>
-                          {item.status}
+                          {condition.code ? CONDITION_CODE_OPTIONS.find(o => o.code === condition.code)?.label : 'Not Set'}
                         </span>
                       </div>
                     </div>
 
-                    {/* Quick input notes & defect photo attachment */}
+                    {/* Comment & photo attachment */}
                     <div className="w-full md:w-96 shrink-0 flex items-center gap-2">
                       <div className="relative flex-1">
                         <input 
                           type="text"
-                          value={item.notes}
-                          onChange={(e) => handleUpdateChecklistNotes(item.id, e.target.value)}
+                          value={condition.comment}
+                          onChange={(e) => handleUpdateItemComment(room.id, itemIndex, e.target.value)}
+                          disabled={isReadOnly}
                           placeholder="Add inspection notes / findings..."
                           className="w-full bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl pl-3.5 pr-8 py-2 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:bg-white transition-all text-slate-700 placeholder-slate-400"
                         />
-                        {item.notes && item.notes.includes("📸") && (
-                          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-emerald-500 text-xs" title="Photo Attached">
-                            📸
+                        {condition.photos && condition.photos.length > 0 && (
+                          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-emerald-500 text-xs" title={`${condition.photos.length} photo(s) attached`}>
+                            📸 {condition.photos.length}
                           </span>
                         )}
                       </div>
                       <button
                         type="button"
-                        onClick={() => startCamera(item.id)}
+                        onClick={() => startCamera({ roomId: room.id, itemIndex })}
+                        disabled={isReadOnly}
                         className={`p-2 rounded-xl border transition-all cursor-pointer flex items-center justify-center gap-1 shrink-0 ${
-                          item.status === 'failed'
+                          isFlagged
                             ? 'bg-rose-50 border-rose-200 hover:bg-rose-100 text-rose-600'
                             : 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-500'
                         }`}
-                        title="Snap photo proof of defect"
+                        title="Snap photo proof"
                       >
                         <Camera className="w-3.5 h-3.5" />
-                        <span className="text-[10px] font-bold">Snap</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => triggerItemPhotoUpload(room.id, itemIndex)}
+                        disabled={isReadOnly}
+                        className="p-2 rounded-xl border bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-500 transition-all cursor-pointer flex items-center justify-center gap-1 shrink-0"
+                        title="Upload photo"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
-                ))}
+                );
+              })}
 
-              {checklist.filter(item => item.category === propertyTab && item.roomName === activeRoomInstances[propertyTab]).length === 0 && (
+              {!room && (
                 <div className="text-center py-10 bg-white border border-slate-200 rounded-2xl">
-                  <p className="text-sm font-bold text-slate-400">No checklist items defined for this tab.</p>
+                  <p className="text-sm font-bold text-slate-400">No room instance available for this category.</p>
                 </div>
               )}
             </div>
@@ -1362,14 +1355,7 @@ export default function PropertyDashboardView({
               </button>
 
               <button
-                onClick={() => {
-                  const tabs: ('bedroom' | 'kitchen' | 'bathroom' | 'living' | 'exterior' | 'summary')[] = 
-                    ['bedroom', 'kitchen', 'bathroom', 'living', 'exterior', 'summary'];
-                  const currentIndex = tabs.indexOf(propertyTab);
-                  const nextTab = tabs[currentIndex + 1] || 'summary';
-                  setPropertyTab(nextTab);
-                  onTriggerToast("💾 Progress saved. Advancing checklist...");
-                }}
+                onClick={handleSaveAndContinue}
                 className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold rounded-xl transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
               >
                 <span>Save & Continue</span>
@@ -1377,7 +1363,8 @@ export default function PropertyDashboardView({
               </button>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* MASTER REPORT SUMMARY & VOICE ENGINE DICTATION */}
         {propertyTab === 'summary' && (
@@ -1419,26 +1406,26 @@ export default function PropertyDashboardView({
                   <div>
                     <span className="block text-[10px] text-slate-400 font-bold uppercase">Compliance Flags</span>
                     <strong className="block text-lg font-black text-rose-600 mt-0.5">
-                      {checklist.filter(i => i.status === 'failed').length} Demerits Spotted
+                      {flaggedConditions.length} Flagged Conditions
                     </strong>
                   </div>
                 </div>
 
               </div>
 
-              {/* LIST OF DEMERITS */}
-              {checklist.filter(i => i.status === 'failed').length > 0 && (
+              {/* LIST OF FLAGGED CONDITIONS */}
+              {flaggedConditions.length > 0 && (
                 <div className="border border-rose-100 bg-rose-50/30 rounded-2xl p-5 space-y-3">
                   <span className="text-xs font-black text-rose-600 uppercase tracking-widest block">
-                    Failed Compliance Flag Details
+                    Flagged Condition Details
                   </span>
                   <div className="space-y-2">
-                    {checklist.filter(i => i.status === 'failed').map(item => (
-                      <div key={item.id} className="text-xs text-slate-700 font-semibold flex items-start gap-2">
+                    {flaggedConditions.map(({ room, item, itemIndex }) => (
+                      <div key={`${room.id}-${itemIndex}`} className="text-xs text-slate-700 font-semibold flex items-start gap-2">
                         <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
                         <div>
-                          <p className="font-extrabold text-slate-900">{item.label} ({item.roomName})</p>
-                          <p className="text-slate-500 font-medium italic mt-0.5">Notes: "{item.notes || 'No description provided'}"</p>
+                          <p className="font-extrabold text-slate-900">{item.label} ({room.name}) — {item[activePhase].code}</p>
+                          <p className="text-slate-500 font-medium italic mt-0.5">Notes: "{item[activePhase].comment || 'No description provided'}"</p>
                         </div>
                       </div>
                     ))}
@@ -1549,6 +1536,10 @@ export default function PropertyDashboardView({
         )}
 
       </main>
+
+      {printScope && printInspection?.conditionReport && (
+        <RTB27Report inspection={printInspection} report={printInspection.conditionReport} scope={printScope} />
+      )}
 
       {/* Live Camera Viewfinder Modal/Overlay */}
       {cameraActive && (

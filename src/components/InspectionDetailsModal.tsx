@@ -6,7 +6,9 @@ import {
   Camera, Upload, Image, Eye, Copy, Volume2, Edit2, Check, FileText, ArrowRight,
   Download, Mail, ChevronDown, ChevronUp
 } from 'lucide-react';
-import { InspectionItem, InspectedRoom, ConditionReportRoom, ConditionReportPhase, ConditionReportSignatures, ConditionReportDates } from '../types';
+import { InspectionItem, InspectedRoom, ConditionReport, ConditionReportRoom, ConditionReportPhase, ConditionReportSignatures, ConditionReportDates } from '../types';
+import RTB27DetailsForm from './RTB27DetailsForm';
+import RTB27Report, { RTB27ReportScope } from './RTB27Report';
 
 interface InspectionDetailsModalProps {
   inspection: InspectionItem;
@@ -62,6 +64,7 @@ export default function InspectionDetailsModal({
   }, [rooms, isConditionReport]);
 
   const [conditionRooms, setConditionRooms] = useState<ConditionReportRoom[]>(inspection.conditionReport?.rooms || []);
+  const [conditionReportDraft, setConditionReportDraft] = useState<ConditionReport | null>(inspection.conditionReport || null);
   const [phase, setPhase] = useState<ConditionReportPhase>(inspection.conditionReport?.phase || 'MOVE_IN');
   const [signatures, setSignatures] = useState<ConditionReportSignatures>(inspection.conditionReport?.signatures || {});
   const [dates, setDates] = useState<ConditionReportDates>(inspection.conditionReport?.dates || {});
@@ -73,9 +76,12 @@ export default function InspectionDetailsModal({
   const [emailPopoverScope, setEmailPopoverScope] = useState<'MOVE_IN' | 'FULL' | null>(null);
   const [emailRecipients, setEmailRecipients] = useState<string>('');
   const [isSendingReportEmail, setIsSendingReportEmail] = useState<boolean>(false);
+  const [printScope, setPrintScope] = useState<RTB27ReportScope | null>(null);
+  const [printInspection, setPrintInspection] = useState<InspectionItem | null>(null);
 
   useEffect(() => {
     setConditionRooms(inspection.conditionReport?.rooms || []);
+    setConditionReportDraft(inspection.conditionReport || null);
     setPhase(inspection.conditionReport?.phase || 'MOVE_IN');
     setSignatures(inspection.conditionReport?.signatures || {});
     setDates(inspection.conditionReport?.dates || {});
@@ -84,6 +90,20 @@ export default function InspectionDetailsModal({
     setTenantSignName('');
     setLandlordSignName('');
   }, [inspection]);
+
+  useEffect(() => {
+    if (!printScope || !printInspection) return;
+    const clearPrint = () => {
+      setPrintScope(null);
+      setPrintInspection(null);
+    };
+    window.addEventListener('afterprint', clearPrint, { once: true });
+    const frame = window.requestAnimationFrame(() => window.requestAnimationFrame(() => window.print()));
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('afterprint', clearPrint);
+    };
+  }, [printScope, printInspection]);
 
   const toggleConditionRoom = (roomId: string) => {
     if (phase === 'DONE') return;
@@ -611,81 +631,18 @@ export default function InspectionDetailsModal({
     findings: findings.trim(),
     photos: photos,
     ...(isConditionReport
-      ? { conditionReport: { ...inspection.conditionReport!, rooms: conditionRooms, phase, signatures, dates, moveInNotes, moveOutNotes } }
+      ? { conditionReport: { ...conditionReportDraft!, rooms: conditionRooms, phase, signatures, dates, moveInNotes, moveOutNotes } }
       : { rooms: rooms, progressNotes: progressNotes }),
     voiceNotes: voiceNotes
   });
 
-  // --- Condition report export (Move-In-only copy, or Full copy once Move-Out is also signed) ---
-  const formatReportDate = (iso?: string) => (iso ? new Date(iso).toLocaleString() : 'Not recorded');
-
-  const buildConditionReportExportText = (scope: 'MOVE_IN' | 'FULL'): string => {
-    const cr = inspection.conditionReport;
-    const landlord = cr?.landlordNames?.length ? cr.landlordNames.join(', ') : 'Not recorded';
-    const tenant = cr?.tenantNames?.length ? cr.tenantNames.join(', ') : 'Not recorded';
-    const roomLines = (field: 'moveInCompleted' | 'moveOutCompleted') =>
-      conditionRooms.length > 0
-        ? conditionRooms.map(r => `- [${r[field] ? 'x' : ' '}] ${r.id}. ${r.name}`).join('\n')
-        : '_No rooms defined for this report._';
-
-    const lines: string[] = [
-      `# RTB-27 Move-In/Move-Out Condition Report`,
-      ``,
-      `**Property:** ${inspection.propertyName}`,
-      `**Address:** ${inspection.address}`,
-      `**Inspector:** ${inspection.inspectorName}`,
-      `**Landlord(s):** ${landlord}`,
-      `**Tenant(s):** ${tenant}`,
-      ``,
-      `---`,
-      ``,
-      `## Move-In Inspection`,
-      `**Inspected:** ${formatReportDate(dates.moveInInspectionDate)}`,
-      `**Tenant Signature:** ${signatures.tenantMoveIn || 'Not signed'}`,
-      `**Landlord Signature:** ${signatures.landlordMoveIn || 'Not signed'}`,
-      ``,
-      `### Room Checklist (Move-In)`,
-      roomLines('moveInCompleted'),
-      ``,
-      `### Move-In Notes`,
-      moveInNotes.trim() || '_None recorded._',
-    ];
-
-    if (scope === 'FULL') {
-      lines.push(
-        ``,
-        `---`,
-        ``,
-        `## Move-Out Inspection`,
-        `**Planned Move-Out Date:** ${dates.moveOutDate || 'Not recorded'}`,
-        `**Inspected:** ${formatReportDate(dates.moveOutInspectionDate)}`,
-        `**Tenant Signature:** ${signatures.tenantMoveOut || 'Not signed'}`,
-        `**Landlord Signature:** ${signatures.landlordMoveOut || 'Not signed'}`,
-        ``,
-        `### Room Checklist (Move-Out)`,
-        roomLines('moveOutCompleted'),
-        ``,
-        `### Move-Out Notes`,
-        moveOutNotes.trim() || '_None recorded._',
-      );
-    }
-
-    lines.push(``, `---`, `*Generated via Pro-Inspect on ${new Date().toLocaleString()}.*`);
-    return lines.join('\n');
-  };
-
-  const handleDownloadConditionReport = (scope: 'MOVE_IN' | 'FULL') => {
-    const text = buildConditionReportExportText(scope);
-    const blob = new Blob([text], { type: 'text/markdown;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${inspection.propertyName.replace(/\s+/g, '_')}_${scope === 'MOVE_IN' ? 'MoveIn' : 'Full'}_Report.md`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    onTriggerToast(`⬇️ Downloaded ${scope === 'MOVE_IN' ? 'Move-In' : 'Full'} report for ${inspection.propertyName}.`);
+  const handlePrintConditionReport = (scope: RTB27ReportScope) => {
+    const payload = buildSavePayload();
+    const report = payload.conditionReport as ConditionReport;
+    onSave(inspection.id, payload);
+    setPrintInspection({ ...inspection, ...payload, conditionReport: report });
+    setPrintScope(scope);
+    onTriggerToast(`Preparing ${scope === 'MOVE_IN' ? 'Move-In' : 'full'} RTB-27 PDF. Choose “Save as PDF” in the print dialog.`);
   };
 
   const handleSendConditionReportEmail = () => {
@@ -767,6 +724,18 @@ export default function InspectionDetailsModal({
 
         {/* Modal Content Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {isConditionReport && conditionReportDraft && (
+            <div className="md:col-span-2">
+              <RTB27DetailsForm
+                report={{ ...conditionReportDraft, rooms: conditionRooms, phase, signatures, dates, moveInNotes, moveOutNotes }}
+                phase={phase}
+                onChange={(report) => {
+                  setConditionReportDraft(report);
+                  setDates(report.dates);
+                }}
+              />
+            </div>
+          )}
           
           {/* LEFT PANEL: Metadata & Checklist Controls */}
           <div className="space-y-5">
@@ -826,11 +795,11 @@ export default function InspectionDetailsModal({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => handleDownloadConditionReport('FULL')}
+                      onClick={() => handlePrintConditionReport('FULL')}
                       className="h-10 px-4 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>Download Full Report</span>
+                      <span>Print / Save Full PDF</span>
                     </button>
                     <button
                       type="button"
@@ -950,11 +919,11 @@ export default function InspectionDetailsModal({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => handleDownloadConditionReport('MOVE_IN')}
+                        onClick={() => handlePrintConditionReport('MOVE_IN')}
                         className="h-8 px-3 bg-white hover:bg-slate-50 text-[#00288e] border border-slate-200 text-[11px] font-bold rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        <span>Download Move-In Copy</span>
+                        <span>Print / Save Move-In PDF</span>
                       </button>
                       <button
                         type="button"
@@ -1697,6 +1666,10 @@ export default function InspectionDetailsModal({
               Evidence Photo Preview
             </div>
           </div>
+        )}
+
+        {printScope && printInspection?.conditionReport && (
+          <RTB27Report inspection={printInspection} report={printInspection.conditionReport} scope={printScope} />
         )}
 
       </div>

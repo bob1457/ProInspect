@@ -59,7 +59,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
   return null;
 };
 
-const INSPECTIONS_CACHE_VERSION = '2';
+const INSPECTIONS_CACHE_VERSION = '3';
 
 interface DashboardViewProps {
   profile: PersonalInfo;

@@ -17,7 +17,7 @@ class InspectionStatus(str, Enum):
 
 class ConditionCode(str, Enum):
     """RTB-27 condition codes used in room inspection items."""
-    V = "V"    # Good / Vacant
+    G = "✓"    # Good / Vacant
     D = "D"    # Damaged
     F = "F"    # Fair
     S = "S"    # Satisfactory

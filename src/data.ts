@@ -42,6 +42,7 @@ export const RTB27_ROOM_TEMPLATE: { id: string; name: string; items: string[] }[
 export const getConditionReportRooms = (): ConditionReportRoom[] =>
   RTB27_ROOM_TEMPLATE.map(room => ({
     id: room.id,
+    categoryId: room.id,
     name: room.name,
     moveInCompleted: false,
     moveOutCompleted: false,
@@ -51,6 +52,31 @@ export const getConditionReportRooms = (): ConditionReportRoom[] =>
       moveOut: { comment: '', code: undefined, photos: [] },
     })),
   }));
+
+// Creates a new room instance for an existing RTB-27 category (e.g. a second
+// Bedroom). Clones the category's item template with blank code/comment/photos
+// (not the existing instance's entered values) and numbers the name based on
+// how many instances of that category already exist.
+export const createRoomInstance = (categoryId: string, existingRooms: ConditionReportRoom[]): ConditionReportRoom => {
+  const template = RTB27_ROOM_TEMPLATE.find(room => room.id === categoryId);
+  if (!template) {
+    throw new Error(`Unknown room category: ${categoryId}`);
+  }
+  const instanceCount = existingRooms.filter(room => room.categoryId === categoryId).length;
+  const baseName = template.name.replace(/\s*\(\d+\)\s*$/, '').trim();
+  return {
+    id: `${categoryId}-${Date.now()}`,
+    categoryId,
+    name: `${baseName} ${instanceCount + 1}`,
+    moveInCompleted: false,
+    moveOutCompleted: false,
+    items: template.items.map((label): RoomItem => ({
+      label,
+      moveIn: { comment: '', code: undefined, photos: [] },
+      moveOut: { comment: '', code: undefined, photos: [] },
+    })),
+  };
+};
 
 const emptyConditionReportAddress = () => ({
   firstName: '',

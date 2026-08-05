@@ -66,6 +66,26 @@ body {
   background-color: #94a3b8;
 }
 
+/* Thin scrollbar variant tuned for dark indigo panels (e.g. inspection sidebar) */
+.scrollbar-thin-dark {
+  scrollbar-width: thin;
+  scrollbar-color: #3b4d9e transparent;
+}
+.scrollbar-thin-dark::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.scrollbar-thin-dark::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scrollbar-thin-dark::-webkit-scrollbar-thumb {
+  background-color: #3b4d9e;
+  border-radius: 9999px;
+}
+.scrollbar-thin-dark::-webkit-scrollbar-thumb:hover {
+  background-color: #5b6fc7;
+}
+
 /* High-Contrast Dark Mode Overrides for Professional Field Work */
 html.dark, .dark {
   background-color: #030712 !important;
@@ -403,6 +423,379 @@ html.dark, .dark {
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 12px !important;
+  }
+}
+
+/* RTB-27 uses a body-level portal so modal positioning cannot suppress printing. */
+#rtb27-print-report {
+  display: none;
+}
+
+@media print {
+  body.rtb27-printing #root {
+    display: none !important;
+  }
+
+  body.rtb27-printing #rtb27-print-report {
+    display: block !important;
+    color: #111827 !important;
+    font-family: Arial, Helvetica, sans-serif !important;
+    font-size: 9pt !important;
+  }
+
+  body.rtb27-printing #rtb27-print-report,
+  body.rtb27-printing #rtb27-print-report * {
+    box-sizing: border-box !important;
+    visibility: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.rtb27-printing .rtb-page {
+    position: relative !important;
+    display: block !important;
+    width: 186mm !important;
+    min-height: 273mm !important;
+    margin: 0 auto !important;
+    padding: 0 0 18mm !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    overflow: visible !important;
+  }
+
+  body.rtb27-printing .rtb-page:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+
+  .rtb-cover-heading {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    align-items: start !important;
+    padding: 2mm 0 7mm !important;
+  }
+
+  .rtb-cover-heading h1 {
+    margin: 0 !important;
+    text-align: right !important;
+    font-size: 19pt !important;
+    line-height: 1.25 !important;
+  }
+
+  .rtb-bc-wordmark {
+    color: #153d73 !important;
+    font-family: Georgia, serif !important;
+    font-size: 21pt !important;
+    font-weight: 700 !important;
+    line-height: .75 !important;
+  }
+
+  .rtb-bc-wordmark span {
+    font-size: 14pt !important;
+    letter-spacing: 1.5pt !important;
+  }
+
+  .rtb-running-heading {
+    display: grid !important;
+    grid-template-columns: 1fr auto !important;
+    padding-bottom: 3mm !important;
+    font-size: 9pt !important;
+  }
+
+  .rtb-page-content,
+  .rtb-form-section,
+  .rtb-name-lines,
+  .rtb-two-column,
+  .rtb-address-grid,
+  .rtb-signature-grid {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .rtb-form-section {
+    border: .35mm solid #252525 !important;
+    border-top: 0 !important;
+    break-inside: avoid !important;
+  }
+
+  .rtb-form-section:first-child {
+    border-top: .35mm solid #252525 !important;
+  }
+
+  .rtb-form-section h2 {
+    margin: 0 !important;
+    padding: 1.2mm 1.8mm !important;
+    background: #29478f !important;
+    color: white !important;
+    font-size: 12pt !important;
+    line-height: 1.15 !important;
+  }
+
+  .rtb-form-section h3,
+  .rtb-form-section p {
+    margin: 0 !important;
+    padding: 2mm !important;
+    font-size: 9pt !important;
+  }
+
+  .rtb-name-lines > div,
+  .rtb-field,
+  .rtb-agent > div,
+  .rtb-email {
+    min-height: 13mm !important;
+    padding: 1.4mm !important;
+    border-top: .25mm solid #333 !important;
+  }
+
+  .rtb-name-lines > div:first-child {
+    border-top: 0 !important;
+  }
+
+  .rtb-name-lines small,
+  .rtb-address-grid small,
+  .rtb-agent small,
+  .rtb-signature-grid small {
+    display: block !important;
+    color: #222 !important;
+    font-size: 7.5pt !important;
+  }
+
+  .rtb-name-lines span,
+  .rtb-address-grid span {
+    display: block !important;
+    padding-top: 2mm !important;
+    font-weight: 600 !important;
+  }
+
+  .rtb-address-grid {
+    display: grid !important;
+    grid-template-columns: .8fr 2.4fr 1.5fr .75fr .8fr !important;
+  }
+
+  .rtb-address-grid > div {
+    min-height: 13mm !important;
+    padding: 1.2mm !important;
+    border-right: .25mm solid #333 !important;
+  }
+
+  .rtb-address-grid > div:last-child {
+    border-right: 0 !important;
+  }
+
+  .rtb-two-column {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+  }
+
+  .rtb-two-column .rtb-form-section:nth-child(odd) {
+    border-right: 0 !important;
+  }
+
+  .rtb-agent > div {
+    min-height: 17mm !important;
+    border-top: 0 !important;
+  }
+
+  .rtb-agent > div:first-child {
+    border-right: .25mm solid #333 !important;
+  }
+
+  .rtb-form-notice {
+    display: grid !important;
+    gap: 4mm !important;
+    padding-top: 15mm !important;
+    text-align: center !important;
+  }
+
+  .rtb-condition-table,
+  .rtb-key-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    table-layout: fixed !important;
+    font-size: 7.5pt !important;
+  }
+
+  .rtb-condition-table thead {
+    display: table-header-group !important;
+  }
+
+  .rtb-condition-table th,
+  .rtb-condition-table td,
+  .rtb-key-table th,
+  .rtb-key-table td {
+    border: .25mm solid #242424 !important;
+    padding: .8mm 1mm !important;
+    height: 6.5mm !important;
+    vertical-align: top !important;
+    overflow-wrap: anywhere !important;
+  }
+
+  .rtb-condition-table thead th {
+    height: 11mm !important;
+    text-align: center !important;
+    vertical-align: middle !important;
+    font-size: 9pt !important;
+  }
+
+  .rtb-condition-table th:nth-child(1) { width: 17% !important; }
+  .rtb-condition-table th:nth-child(2) { width: 17% !important; }
+  .rtb-condition-table th:nth-child(3),
+  .rtb-condition-table th:nth-child(5) { width: 23% !important; }
+  .rtb-condition-table th:nth-child(4),
+  .rtb-condition-table th:nth-child(6) { width: 8% !important; }
+
+  .rtb-room-group {
+    break-inside: avoid !important;
+  }
+
+  .rtb-room-group th {
+    font-size: 9pt !important;
+    text-align: left !important;
+  }
+
+  .rtb-code {
+    text-align: center !important;
+    font-weight: 700 !important;
+  }
+
+  .rtb-condition-legend {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    text-align: left !important;
+    font-size: 7pt !important;
+  }
+
+  .rtb-condition-legend strong {
+    grid-column: 1 / -1 !important;
+    text-align: center !important;
+  }
+
+  .rtb-key-table {
+    margin-top: 2mm !important;
+  }
+
+  .rtb-key-table th {
+    background: #f3f4f6 !important;
+    vertical-align: middle !important;
+  }
+
+  .rtb-writing-area {
+    min-height: 48mm !important;
+    padding: 2mm !important;
+    border-top: .25mm solid #333 !important;
+    white-space: pre-wrap !important;
+  }
+
+  .rtb-writing-area.small {
+    min-height: 22mm !important;
+  }
+
+  .rtb-additional-notes {
+    border-top: .25mm solid #b8c4d8 !important;
+    margin-top: 1.5mm !important;
+    padding: 1.5mm 2mm 0 !important;
+    white-space: pre-wrap !important;
+  }
+
+  .rtb-choice {
+    display: grid !important;
+    grid-template-columns: 7mm 1fr !important;
+    align-items: start !important;
+    padding: 1.5mm 2mm !important;
+  }
+
+  .rtb-choice b {
+    display: block !important;
+    width: 4mm !important;
+    height: 4mm !important;
+    border: .25mm solid #222 !important;
+    text-align: center !important;
+  }
+
+  .rtb-deduction-summary {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    padding: 2mm !important;
+  }
+
+  .rtb-signature-grid {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    border: .35mm solid #222 !important;
+    border-top: 0 !important;
+  }
+
+  .rtb-signature-grid > div {
+    min-height: 17mm !important;
+    padding: 1.5mm !important;
+    border-right: .25mm solid #222 !important;
+    border-top: .25mm solid #222 !important;
+  }
+
+  .rtb-signature-grid > div:nth-child(even) {
+    border-right: 0 !important;
+  }
+
+  .rtb-instructions {
+    columns: 2 !important;
+    column-gap: 7mm !important;
+    font-size: 7.5pt !important;
+    line-height: 1.25 !important;
+  }
+
+  .rtb-instructions h2 {
+    column-span: all !important;
+    text-align: center !important;
+    font-size: 12pt !important;
+  }
+
+  .rtb-instructions h3 {
+    break-after: avoid !important;
+    font-size: 9pt !important;
+  }
+
+  .rtb-instructions li,
+  .rtb-instructions p {
+    margin-bottom: 1.7mm !important;
+  }
+
+  .rtb-information {
+    border: .25mm solid #29478f !important;
+    padding: 2mm !important;
+    font-weight: 700 !important;
+  }
+
+  .rtb-page footer {
+    position: absolute !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    width: 100% !important;
+    font-size: 8pt !important;
+  }
+
+  .rtb-page footer div {
+    grid-column: 1 / -1 !important;
+    height: 4mm !important;
+    margin-bottom: 1.5mm !important;
+    background: #29478f !important;
+    border: .25mm solid #222 !important;
+  }
+
+  .rtb-page footer strong,
+  .rtb-page footer span {
+    grid-column: 1 !important;
+  }
+
+  .rtb-page footer em {
+    grid-column: 2 !important;
+    grid-row: 2 / span 2 !important;
+    align-self: end !important;
+    text-align: right !important;
+    font-style: normal !important;
   }
 }
 

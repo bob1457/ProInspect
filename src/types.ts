@@ -53,7 +53,8 @@ export interface RoomItem {
 }
 
 export interface ConditionReportRoom {
-  id: string; // RTB-27 section letter, e.g. "J"
+  id: string; // unique per instance, e.g. "P" or "P-1699999999999" for a 2nd Bedroom
+  categoryId: string; // one of the 13 fixed RTB-27 category ids (e.g. "P" for Bedroom), shared across instances of the same category
   name: string;
   items: RoomItem[];
   moveInCompleted: boolean;
@@ -169,6 +170,10 @@ export interface InspectionItem {
   rooms?: InspectedRoom[];
   progressNotes?: string;
   conditionReport?: ConditionReport;
+  // RTB-27 style room/item condition checklist for generic (non-condition-report)
+  // inspections. Kept separate from `conditionReport` so plain audits never trip
+  // the Move-In/Move-Out phase/signing UI that keys off `!!conditionReport`.
+  roomConditions?: ConditionReportRoom[];
 }
 
 export interface OnboardingState {

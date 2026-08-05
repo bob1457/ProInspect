@@ -1,0 +1,244 @@
+import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { ConditionReport, ConditionReportAddress, ConditionReportRoom, InspectionItem } from '../types';
+
+export type RTB27ReportScope = 'MOVE_IN' | 'FULL';
+
+interface RTB27ReportProps {
+  inspection: InspectionItem;
+  report: ConditionReport;
+  scope: RTB27ReportScope;
+}
+
+const CATEGORY_PAGES: string[][] = [
+  ['J', 'K', 'L'],
+  ['M', 'N', 'O', 'P'],
+  ['Q', 'R', 'S', 'T', 'U', 'V'],
+];
+
+const formatDate = (value?: string) => {
+  if (!value) return '';
+  const date = new Date(value.includes('T') ? value : `${value}T12:00:00`);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('en-CA');
+};
+
+const money = (value?: number) => value ? `$${value.toFixed(2)}` : '';
+const displayCode = (code?: string) => code === 'V' ? '✓' : code || '';
+
+function AddressCells({ address }: { address: ConditionReportAddress }) {
+  return (
+    <div className="rtb-address-grid">
+      <div><small>site/unit #</small><span>{address.unit}</span></div>
+      <div><small>street # and name</small><span>{address.street}</span></div>
+      <div><small>city</small><span>{address.city}</span></div>
+      <div><small>province</small><span>{address.province}</span></div>
+      <div><small>postal code</small><span>{address.postalCode}</span></div>
+    </div>
+  );
+}
+
+function PageFrame({ page, children }: { page: number; children: React.ReactNode }) {
+  return (
+    <section className="rtb-page">
+      {page === 1 ? (
+        <div className="rtb-cover-heading">
+          <div className="rtb-bc-wordmark">BRITISH<br /><span>COLUMBIA</span></div>
+          <h1>Condition Inspection Report<br /><strong>#RTB-27</strong></h1>
+        </div>
+      ) : (
+        <div className="rtb-running-heading"><span>Residential Tenancy Branch</span><strong>#RTB-27</strong></div>
+      )}
+      <div className="rtb-page-content">{children}</div>
+      <footer><div /><strong>Residential Tenancy Branch</strong><span>#RTB-27</span><em>Page {page} of 7</em></footer>
+    </section>
+  );
+}
+
+function FormSection({ title, children, className = '' }: { title: string; children: React.ReactNode; className?: string }) {
+  return <section className={`rtb-form-section ${className}`}><h2>{title}</h2>{children}</section>;
+}
+
+function ConditionLegend() {
+  return (
+    <div className="rtb-condition-legend">
+      <strong>Condition Codes:</strong>
+      <span>✓ = Good</span><span>D = Damaged</span><span>F = Fair</span><span>S = Scratched</span>
+      <span>P = Poor</span><span>B = Broken</span><span>M = Missing</span><span>DT = Dirty</span><span>ST = Stained</span>
+    </div>
+  );
+}
+
+function RoomRows({ room, scope }: { room: ConditionReportRoom; scope: RTB27ReportScope }) {
+  return (
+    <tbody className="rtb-room-group">
+      {room.items.map((item, index) => (
+        <tr key={`${room.id}-${item.label}`}>
+          {index === 0 && <th rowSpan={room.items.length}>{room.categoryId}. {room.name}</th>}
+          <td>{item.label}</td>
+          <td>{item.moveIn.comment}</td>
+          <td className="rtb-code">{displayCode(item.moveIn.code)}</td>
+          <td>{scope === 'FULL' ? item.moveOut.comment : ''}</td>
+          <td className="rtb-code">{scope === 'FULL' ? displayCode(item.moveOut.code) : ''}</td>
+        </tr>
+      ))}
+    </tbody>
+  );
+}
+
+function ConditionPage({ page, categoryIds, rooms, scope, report }: {
+  page: number;
+  categoryIds: string[];
+  rooms: ConditionReportRoom[];
+  scope: RTB27ReportScope;
+  report: ConditionReport;
+}) {
+  const pageRooms = categoryIds.flatMap(categoryId => rooms.filter(room => room.categoryId === categoryId));
+  return (
+    <PageFrame page={page}>
+      <table className="rtb-condition-table">
+        <thead>
+          <tr>
+            <th colSpan={2} rowSpan={2}><ConditionLegend /></th>
+            <th colSpan={2}>Condition at Beginning of Tenancy</th>
+            <th colSpan={2}>Condition at End of Tenancy</th>
+          </tr>
+          <tr><th>Comment</th><th>Code</th><th>Comment</th><th>Code</th></tr>
+        </thead>
+        {pageRooms.map(room => <RoomRows key={room.id} room={room} scope={scope} />)}
+      </table>
+      {page === 4 && (
+        <table className="rtb-key-table">
+          <thead><tr><th>W. Keys and Controls</th><th>Type of key or control</th><th># Issued at start of tenancy</th><th># Returned at end of tenancy</th></tr></thead>
+          <tbody>{report.keysAndControls.map((item, index) => (
+            <tr key={`${item.type}-${index}`}><td>{index === 0 ? 'Keys / controls' : ''}</td><td>{item.type}</td><td>{item.issuedStart || ''}</td><td>{scope === 'FULL' ? item.returnedEnd || '' : ''}</td></tr>
+          ))}</tbody>
+        </table>
+      )}
+    </PageFrame>
+  );
+}
+
+function Choice({ checked, label }: { checked: boolean; label: string }) {
+  return <span className="rtb-choice"><b>{checked ? '✓' : ''}</b>{label}</span>;
+}
+
+export default function RTB27Report({ inspection, report, scope }: RTB27ReportProps) {
+  useEffect(() => {
+    document.body.classList.add('rtb27-printing');
+    return () => document.body.classList.remove('rtb27-printing');
+  }, []);
+
+  const portalTarget = typeof document === 'undefined' ? null : document.body;
+  if (!portalTarget) return null;
+
+  const landlordNames = report.landlordNames.length ? report.landlordNames : [''];
+  const tenantNames = report.tenantNames.length ? report.tenantNames : [''];
+  const deductions = report.agreements.depositDeductions;
+
+  return createPortal(
+    <div id="rtb27-print-report" aria-hidden="true">
+      <PageFrame page={1}>
+        <FormSection title="A. Legal name of landlord(s):">
+          <div className="rtb-name-lines">{landlordNames.map((name, index) => <div key={index}><small>legal name (or business name)</small><span>{name}</span></div>)}</div>
+        </FormSection>
+        <FormSection title="B. Landlord's address for service:"><AddressCells address={report.landlordAddress} /><div className="rtb-email">Email address for service: {report.landlordAddress.email}</div></FormSection>
+        <FormSection title="C. Legal name of tenant(s):">
+          <div className="rtb-name-lines">{tenantNames.map((name, index) => <div key={index}><small>first, middle and last name</small><span>{name}</span></div>)}</div>
+        </FormSection>
+        <FormSection title="D. Address of rental unit:"><AddressCells address={report.unitAddress} /></FormSection>
+        <div className="rtb-two-column">
+          <FormSection title="E. Possession date"><div className="rtb-field">{formatDate(report.dates.possessionDate)}</div></FormSection>
+          <FormSection title="F. Move-in inspection date"><div className="rtb-field">{formatDate(report.dates.moveInInspectionDate)}</div></FormSection>
+          <FormSection title="G. Move-out date"><div className="rtb-field">{scope === 'FULL' ? formatDate(report.dates.moveOutDate) : ''}</div></FormSection>
+          <FormSection title="H. Move-out inspection date"><div className="rtb-field">{scope === 'FULL' ? formatDate(report.dates.moveOutInspectionDate) : ''}</div></FormSection>
+        </div>
+        <FormSection title="I. Legal name of tenant's agent (if applicable)">
+          <div className="rtb-two-column rtb-agent"><div><small>on move-in</small>{report.participants.tenantAgentMoveIn}</div><div><small>on move-out</small>{scope === 'FULL' ? report.participants.tenantAgentMoveOut : ''}</div></div>
+        </FormSection>
+        <div className="rtb-form-notice"><strong>SEE INSTRUCTIONS FOR COMPLETING FORM ON LAST PAGE</strong><span>Rental unit: {inspection.propertyName} — {inspection.address}</span></div>
+      </PageFrame>
+
+      {CATEGORY_PAGES.map((categoryIds, index) => (
+        <ConditionPage key={index} page={index + 2} categoryIds={categoryIds} rooms={report.rooms} scope={scope} report={report} />
+      ))}
+
+      <PageFrame page={5}>
+        <FormSection title="X. Start of Tenancy">
+          <h3>List repairs to be completed at the start of the tenancy:</h3>
+          <div className="rtb-writing-area">{report.repairsStartOfTenancy.map((repair, index) => <p key={index}>{index + 1}. {repair.description}{repair.completed ? ' (completed)' : ''}</p>)}</div>
+          {report.moveInNotes && <div className="rtb-additional-notes"><strong>Additional Move-In notes:</strong> {report.moveInNotes}</div>}
+        </FormSection>
+        <FormSection title="Y. Start-of-tenancy tenant statement">
+          <p>I, <strong>{tenantNames.join(', ')}</strong></p>
+          <Choice checked={report.agreements.tenantMoveInAgree === true} label="Agree that this report fairly represents the condition of the rental unit" />
+          <Choice checked={report.agreements.tenantMoveInAgree === false} label="Do not agree for the following reasons:" />
+          <div className="rtb-writing-area small">{report.agreements.tenantMoveInDisagreeReason}</div>
+        </FormSection>
+        <FormSection title="Z. End of Tenancy">
+          <h3>List damage to the rental unit or residential property for which the tenant is responsible:</h3>
+          <div className="rtb-writing-area">{scope === 'FULL' && report.damageEndOfTenancy.map((damage, index) => <p key={index}>{index + 1}. {damage.description} {money(damage.estimatedCost)}</p>)}</div>
+        </FormSection>
+      </PageFrame>
+
+      <PageFrame page={6}>
+        <FormSection title="1. End-of-tenancy tenant statement">
+          <p>I, <strong>{scope === 'FULL' ? tenantNames.join(', ') : ''}</strong></p>
+          <Choice checked={scope === 'FULL' && report.agreements.tenantMoveOutAgree === true} label="Agree that this report fairly represents the condition of the rental unit" />
+          <Choice checked={scope === 'FULL' && report.agreements.tenantMoveOutAgree === false} label="Do not agree for the following reasons:" />
+          <div className="rtb-writing-area small">{scope === 'FULL' ? report.agreements.tenantMoveOutDisagreeReason : ''}</div>
+          {scope === 'FULL' && report.moveOutNotes && <div className="rtb-additional-notes"><strong>Additional Move-Out notes:</strong> {report.moveOutNotes}</div>}
+        </FormSection>
+        <FormSection title="2. Deposit deductions">
+          <div className="rtb-deduction-summary"><span>Security Deposit: {scope === 'FULL' ? money(deductions.securityDeposit) : ''}</span><span>Pet Damage Deposit: {scope === 'FULL' ? money(deductions.petDeposit) : ''}</span></div>
+          <div className="rtb-writing-area small">{scope === 'FULL' && deductions.items.map((item, index) => <p key={index}>{item.reason}: {money(item.amount)}</p>)}</div>
+        </FormSection>
+        <div className="rtb-signature-grid">
+          <div><small>3. Landlord's signature (on move-in)</small>{report.signatures.landlordMoveIn}</div>
+          <div><small>Landlord's signature (on move-out)</small>{scope === 'FULL' ? report.signatures.landlordMoveOut : ''}</div>
+          <div><small>4. Tenant's signature (on move-in)</small>{report.signatures.tenantMoveIn}</div>
+          <div><small>Tenant's signature (on move-out)</small>{scope === 'FULL' ? report.signatures.tenantMoveOut : ''}</div>
+        </div>
+        <FormSection title="5. Tenant's forwarding address:"><AddressCells address={scope === 'FULL' ? report.forwardingAddress : { firstName: '', lastName: '', unit: '', street: '', city: '', province: '', postalCode: '', email: '' }} /><div className="rtb-email">Email address for service: {scope === 'FULL' ? report.forwardingAddress.email : ''}</div></FormSection>
+        <FormSection title="6. Landlord's name and address at the end of the tenancy:">
+          <div className="rtb-field">{scope === 'FULL' ? `${report.landlordEndOfTenancyAddress.firstName} ${report.landlordEndOfTenancyAddress.lastName}`.trim() : ''}</div>
+          <AddressCells address={scope === 'FULL' ? report.landlordEndOfTenancyAddress : { firstName: '', lastName: '', unit: '', street: '', city: '', province: '', postalCode: '', email: '' }} />
+        </FormSection>
+      </PageFrame>
+
+      <PageFrame page={7}>
+        <div className="rtb-instructions">
+          <h2>INSTRUCTIONS FOR COMPLETING RENTAL UNIT CONDITION REPORT</h2>
+          <p>The landlord and tenant or their representatives are to view the condition of the rental unit together and record the condition of the rental unit at move-in and move-out. If this form is not used, the parties must ensure their form complies with the Residential Tenancy Regulation, Part 3, sections 19 and 20.</p>
+          <h3>At the Start of the Tenancy</h3>
+          <ol>
+            <li>Boxes A–D: Enter the legal landlord and tenant names, landlord service address, and complete rental-unit address.</li>
+            <li>Boxes E–F: Enter the possession date and the date the move-in inspection is conducted.</li>
+            <li>Box I: Enter the tenant's representative, if someone other than the tenant conducts the inspection.</li>
+            <li>Boxes J–V: Record the condition at the beginning of tenancy using one repair/damage code and, when needed, one cleanliness code. Add comments that describe the condition.</li>
+            <li>Box W: Record the number of keys and controls issued at the start of tenancy.</li>
+            <li>Box X: List repairs required at the start of tenancy.</li>
+            <li>Box Y: The tenant indicates agreement or disagreement and provides reasons where applicable.</li>
+            <li>Boxes 3–4: The landlord and tenant or tenant's agent sign on move-in.</li>
+            <li>Provide the tenant with a signed copy immediately where possible, and no later than seven days after the inspection.</li>
+          </ol>
+          <h3>At the End of the Tenancy</h3>
+          <ol start={10}>
+            <li>Boxes G–H: Enter the move-out date and move-out inspection date.</li>
+            <li>Box I: Enter the tenant's representative for move-out, if applicable.</li>
+            <li>Boxes J–V: Record the end-of-tenancy condition using the same code and comment procedure.</li>
+            <li>Box W: Record keys and controls returned by the tenant.</li>
+            <li>Box Z: List damage for which the tenant is responsible.</li>
+            <li>Box 1: The tenant indicates agreement or disagreement and explains any disagreement.</li>
+            <li>Box 2: Record any authorized deductions from security or pet damage deposits.</li>
+            <li>Boxes 3–4: The landlord and tenant or tenant's agent sign on move-out.</li>
+            <li>Boxes 5–6: Enter the tenant's forwarding address and the landlord's current mailing address.</li>
+            <li>Provide a signed copy within 15 days after the later of the inspection date and receipt of the tenant's written forwarding address.</li>
+          </ol>
+          <p><strong>Condition-code example:</strong> If a ceiling has three small clean holes, enter D and describe “3 small holes.” If it is also dirty, add DT.</p>
+          <p className="rtb-information">For current legal guidance and official forms, visit www.gov.bc.ca/landlordtenant or contact the Residential Tenancy Branch.</p>
+        </div>
+      </PageFrame>
+    </div>,
+    portalTarget,
+  );
+}
