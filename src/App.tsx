@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { initialProfile } from './data';
 import { PersonalInfo } from './types';
+import * as api from './api';
 import ViewSelector from './components/ViewSelector';
 import LandingView from './components/LandingView';
 import SignInView from './components/SignInView';
@@ -26,6 +27,26 @@ export default function App() {
       return () => clearTimeout(timer);
     }
   }, [toastMessage]);
+
+  // Hydrate the profile from the backend on load if a token is stored.
+  useEffect(() => {
+    if (!api.getToken()) {
+      return;
+    }
+    api
+      .fetchMe()
+      .then((user) => {
+        setProfile((prev) => ({
+          ...prev,
+          fullName: user.name || prev.fullName,
+          email: user.email || prev.email,
+          avatarUrl: user.image || prev.avatarUrl,
+        }));
+      })
+      .catch(() => {
+        api.clearToken();
+      });
+  }, []);
 
   const handleToggleTheme = () => {
     setTheme(prev => {
@@ -53,6 +74,26 @@ export default function App() {
   // When the user edits their profile details in Screen 2 settings
   const handleUpdateProfile = (updated: PersonalInfo) => {
     setProfile(updated);
+    // Sync name + avatar to the backend. Phone/timezone are local-only
+    // (the backend `user` table has no such columns), so we don't send them.
+    if (api.getToken() && (updated.fullName !== profile.fullName || updated.avatarUrl !== profile.avatarUrl)) {
+      api
+        .updateProfile({
+          name: updated.fullName,
+          image: updated.avatarUrl.startsWith('data:') ? updated.avatarUrl : undefined,
+        })
+        .then((user) => {
+          setProfile((prev) => ({
+            ...prev,
+            fullName: user.name || prev.fullName,
+            email: user.email || prev.email,
+            avatarUrl: user.image || prev.avatarUrl,
+          }));
+        })
+        .catch((err: Error) => {
+          setToastMessage(`Profile sync failed: ${err.message}`);
+        });
+    }
   };
 
   // When a plan is selected from the pricing view
@@ -100,7 +141,6 @@ export default function App() {
             onNavigateToLanding={() => setCurrentView('landing')}
           />
         )}
-
         {currentView === 'registration' && (
           <div className="py-12 px-4 md:px-6">
             <RegistrationView onRegisterSuccess={handleRegisterSuccess} />
@@ -122,6 +162,7 @@ export default function App() {
             profile={profile} 
             onUpdateProfile={handleUpdateProfile}
             onSignOut={() => {
+              api.clearToken();
               setProfile(initialProfile);
               setCurrentView('landing');
             }}

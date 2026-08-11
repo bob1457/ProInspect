@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, ArrowRight, CheckCircle2, Lock, Mail, User } from 'lucide-react';
 import { PersonalInfo } from '../types';
+import * as api from '../api';
 
 interface SignInViewProps {
   onSignInSuccess: (info: Partial<PersonalInfo>) => void;
@@ -44,7 +45,7 @@ export default function SignInView({ onSignInSuccess, onNavigateToLanding }: Sig
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!validateForm()) {
@@ -52,13 +53,23 @@ export default function SignInView({ onSignInSuccess, onNavigateToLanding }: Sig
     }
 
     setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
+    setErrors({});
+    try {
+      const response = isSignUp
+        ? await api.register(fullName, email, password)
+        : await api.login(email, password);
+      api.setToken(response.token);
       onSignInSuccess({
-        fullName: isSignUp ? fullName : email.split('@')[0],
-        email,
+        fullName: response.user.name || fullName,
+        email: response.user.email || email,
+        avatarUrl: response.user.image || undefined,
       });
-    }, 1500);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Authentication failed';
+      setErrors({ form: message });
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleToggleMode = () => {
@@ -205,6 +216,12 @@ export default function SignInView({ onSignInSuccess, onNavigateToLanding }: Sig
                 </>
               )}
             </button>
+
+            {errors.form && (
+              <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700 font-medium">
+                {errors.form}
+              </div>
+            )}
           </form>
 
           {/* Toggle Mode */}

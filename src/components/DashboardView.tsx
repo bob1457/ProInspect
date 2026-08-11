@@ -7,8 +7,9 @@ import {
   FileDown, Printer, FileText, FileCheck, Share2, RefreshCw, Map
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { PersonalInfo, CredentialItem, InspectionItem, Message, ActivityLogItem } from '../types';
-import { initialProfile, initialCredentials, initialInspections, getStandardRooms, createEmptyConditionReport } from '../data';
+import { PersonalInfo, InspectionItem, Message, ActivityLogItem } from '../types';
+import { initialInspections, getStandardRooms, createEmptyConditionReport } from '../data';
+import * as api from '../api';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
@@ -86,7 +87,6 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
   // Profile edit states
   const [isEditingProfile, setIsEditingProfile] = useState<boolean>(false);
   const [editName, setEditName] = useState<string>(profile.fullName);
-  const [editEmail, setEditEmail] = useState<string>(profile.email);
   const [editPhone, setEditPhone] = useState<string>(profile.phone);
   const [editTimezone, setEditTimezone] = useState<string>(profile.timezone);
 
@@ -112,13 +112,6 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
   });
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date>(new Date());
-
-  // Credentials list
-  const [credentials, setCredentials] = useState<CredentialItem[]>(initialCredentials);
-  const [showAddCredModal, setShowAddCredModal] = useState<boolean>(false);
-  const [newCredType, setNewCredType] = useState<string>('TREC Property Inspector');
-  const [newCredId, setNewCredId] = useState<string>('');
-  const [newCredExpiry, setNewCredExpiry] = useState<string>('');
 
   // Inspections list & modal
   // Bump this whenever the shape/seed of `initialInspections` changes (e.g. new fields
@@ -400,22 +393,43 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
 
   const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const newLog: ActivityLogItem = {
-        id: `log-${Date.now()}`,
-        type: 'profile_updated',
-        category: 'activity',
-        title: 'Image Uploaded',
-        description: `Successfully uploaded and verified photo "${file.name}" (${(file.size / 1024).toFixed(1)} KB) to state registry database.`,
-        timestamp: 'Just now',
-        date: new Date().toISOString(),
-        isRead: false,
-        metadata: `FILE_NAME: ${file.name}\nFILE_SIZE: ${(file.size / 1024).toFixed(1)} KB\nMIME_TYPE: ${file.type}`,
-        status: 'Completed'
+    if (!file) return;
+
+    // Downscale the image to a 256px square data URL so it uploads fast as base64.
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = document.createElement('img');
+      img.onload = () => {
+        const MAX = 256;
+        const scale = Math.min(1, MAX / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+          onUpdateProfile({ ...profile, avatarUrl: dataUrl });
+        }
       };
-      setLogs(prev => [newLog, ...prev]);
-      setToastMessage(`Successfully uploaded and verified photo: "${file.name}"!`);
-    }
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+
+    const newLog: ActivityLogItem = {
+      id: `log-${Date.now()}`,
+      type: 'profile_updated',
+      category: 'activity',
+      title: 'Image Uploaded',
+      description: `Successfully uploaded and verified photo "${file.name}" (${(file.size / 1024).toFixed(1)} KB) to state registry database.`,
+      timestamp: 'Just now',
+      date: new Date().toISOString(),
+      isRead: false,
+      metadata: `FILE_NAME: ${file.name}\nFILE_SIZE: ${(file.size / 1024).toFixed(1)} KB\nMIME_TYPE: ${file.type}`,
+      status: 'Completed'
+    };
+    setLogs(prev => [newLog, ...prev]);
+    setToastMessage(`Successfully uploaded and verified photo: "${file.name}"!`);
   };
 
   // Activity & Notification logs state
@@ -759,6 +773,35 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
   const [showPasswordModal, setShowPasswordModal] = useState<boolean>(false);
   const [oldPassword, setOldPassword] = useState<string>('');
   const [newPassword, setNewPassword] = useState<string>('');
+  const [confirmPassword, setConfirmPassword] = useState<string>('');
+  const [isChangingPassword, setIsChangingPassword] = useState<boolean>(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  const handleChangePassword = async () => {
+    if (newPassword.length < 8) {
+      setPasswordError('New password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('New passwords do not match.');
+      return;
+    }
+    setIsChangingPassword(true);
+    setPasswordError(null);
+    try {
+      await api.changePassword(oldPassword, newPassword);
+      setShowPasswordModal(false);
+      setOldPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setToastMessage('Password updated successfully.');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Password update failed.';
+      setPasswordError(message);
+    } finally {
+      setIsChangingPassword(false);
+    }
+  };
 
   // Signature Pad state
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -770,7 +813,6 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
     onUpdateProfile({
       ...profile,
       fullName: editName,
-      email: editEmail,
       phone: editPhone,
       timezone: editTimezone
     });
@@ -784,7 +826,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
       timestamp: 'Just now',
       date: new Date().toISOString(),
       isRead: false,
-      metadata: `NAME: ${editName}\nEMAIL: ${editEmail}\nPHONE: ${editPhone}\nTIMEZONE: ${editTimezone}`,
+      metadata: `NAME: ${editName}\nEMAIL: ${profile.email}\nPHONE: ${editPhone}\nTIMEZONE: ${editTimezone}`,
       status: 'Completed'
     };
     setLogs(prev => [newLog, ...prev]);
@@ -794,43 +836,9 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
   // Sync edit fields when profile prop changes
   useEffect(() => {
     setEditName(profile.fullName);
-    setEditEmail(profile.email);
     setEditPhone(profile.phone);
     setEditTimezone(profile.timezone);
   }, [profile]);
-
-  // Handle cert creation
-  const handleAddCredential = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newCredId || !newCredExpiry) return;
-    const newCred: CredentialItem = {
-      id: `cred-${Date.now()}`,
-      type: newCredType,
-      licenseId: newCredId,
-      expiryDate: newCredExpiry,
-      status: 'ACTIVE',
-    };
-    setCredentials([newCred, ...credentials]);
-    
-    const newLog: ActivityLogItem = {
-      id: `log-${Date.now()}`,
-      type: 'credential_added',
-      category: 'activity',
-      title: 'Credential Added',
-      description: `New "${newCredType}" with license ID "${newCredId}" uploaded.`,
-      timestamp: 'Just now',
-      date: new Date().toISOString(),
-      isRead: false,
-      metadata: `CREDENTIAL: ${newCredType}\nLICENSE: ${newCredId}\nEXPIRY: ${newCredExpiry}`,
-      status: 'Completed'
-    };
-    setLogs(prev => [newLog, ...prev]);
-
-    setNewCredId('');
-    setNewCredExpiry('');
-    setShowAddCredModal(false);
-  };
-
   // Helper to generate standard sub-tasks depending on the inspection type
   const getStandardSubtasks = (type: string) => {
     const timestamp = Date.now();
@@ -1149,7 +1157,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
           <div className="flex justify-center" title={`${profile.fullName} (License #TX-98234)`}>
             <div className="w-10 h-10 rounded-full overflow-hidden bg-slate-200 ring-2 ring-[#00288e]/20 shrink-0">
               <img 
-                src="https://lh3.googleusercontent.com/aida-public/AB6AXuB7Xp4VxLGrte8hgcQHWNF75dZHLet1-pAjY8Uk6GMrNj7O9kfh6-l34bIcHkKbLTINyYWrEpL3B7YTMKRZ6sdkDW8gIayCcAiNf-jTXzf1qoX2pWeyXoQeBK7LtGbPERNgsmk70Ha5kSivRDvLQocjt7m-7OTHvCuqVdoUoPh2JPhkqoMIvPaP4H0l6jiL9k4Tp2wI-1OMJktHCtk-fleHKUPKxJGX9eiU1CnocIYK6H3uWnz45ccw_hDjel2nx-a47dNPqN6LA_E" 
+                src={profile.avatarUrl}
                 alt="Avatar" 
                 className="w-full h-full object-cover"
               />
@@ -1159,7 +1167,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
           <div className="flex items-center gap-4 p-4 bg-slate-100 rounded-xl border border-slate-200">
             <div className="w-12 h-12 rounded-full overflow-hidden bg-slate-200 ring-2 ring-[#00288e]/20 shrink-0">
               <img 
-                src="https://lh3.googleusercontent.com/aida-public/AB6AXuB7Xp4VxLGrte8hgcQHWNF75dZHLet1-pAjY8Uk6GMrNj7O9kfh6-l34bIcHkKbLTINyYWrEpL3B7YTMKRZ6sdkDW8gIayCcAiNf-jTXzf1qoX2pWeyXoQeBK7LtGbPERNgsmk70Ha5kSivRDvLQocjt7m-7OTHvCuqVdoUoPh2JPhkqoMIvPaP4H0l6jiL9k4Tp2wI-1OMJktHCtk-fleHKUPKxJGX9eiU1CnocIYK6H3uWnz45ccw_hDjel2nx-a47dNPqN6LA_E" 
+                src={profile.avatarUrl}
                 alt="Avatar" 
                 className="w-full h-full object-cover"
               />
@@ -1967,17 +1975,30 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                     <div className="flex flex-col md:flex-row gap-8 items-start">
                       {/* Avatar Frame */}
                       <div className="flex flex-col items-center gap-3 shrink-0 mx-auto md:mx-0">
-                        <div className="w-24 h-24 rounded-full overflow-hidden bg-slate-100 border-2 border-slate-200 relative group cursor-pointer">
-                          <img 
-                            src="https://lh3.googleusercontent.com/aida-public/AB6AXuBAbo2K_N_Ec9ACPbwE3mhSiczHJ-PbLOLj7N8ofTbVJesncyYu0cZuImuj3f1clu6Xyo-LWwUD_WOuLF1BxNvsNdPOS-4viE8LbpjT0zC3d_w_ojX1L72O7HjTS_Npz72QrlgBTdtG3Sl3XqWTdDUS2rb9B0Fbnr-oG6VMUEykZ-T0Mu1hdHr7p_7_z8Ij-pwuGDWp72kx73sELA0X8mnsSH77V8eCpFchbjNcRbtkzGjKpV-wGFTaZ2NpvBoAk8G1yYJ60CZ78No" 
-                            alt="Personal Portrait" 
-                            className="w-full h-full object-cover"
-                          />
+                        <div className="w-24 h-24 rounded-full overflow-hidden bg-slate-100 border-2 border-slate-200 relative group cursor-pointer" onClick={() => imageUploadInputRef.current?.click()}>
+                          {profile.avatarUrl ? (
+                            <img 
+                              src={profile.avatarUrl}
+                              alt="Personal Portrait" 
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-slate-400">
+                              <User className="w-10 h-10" />
+                            </div>
+                          )}
                           <div className="absolute inset-0 bg-[#00288e]/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                             <Upload className="w-6 h-6 text-white" />
                           </div>
                         </div>
-                        <span className="text-xs font-bold text-[#00288e] hover:underline cursor-pointer">Update Photo</span>
+                        <span className="text-xs font-bold text-[#00288e] hover:underline cursor-pointer" onClick={() => imageUploadInputRef.current?.click()}>Update Photo</span>
+                        <input
+                          ref={imageUploadInputRef}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={handleImageFileChange}
+                        />
                       </div>
 
                       {/* Info Form */}
@@ -2000,18 +2021,9 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
 
                         <div className="flex flex-col gap-1.5">
                           <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Email Address</label>
-                          {isEditingProfile ? (
-                            <input 
-                              type="email" 
-                              value={editEmail}
-                              onChange={(e) => setEditEmail(e.target.value)}
-                              className="font-medium text-slate-800 p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#dde1ff] focus:border-[#00288e]"
-                            />
-                          ) : (
-                            <p className="font-medium text-slate-800 p-3 bg-slate-50 rounded-xl text-sm border border-transparent truncate">
-                              {profile.email}
-                            </p>
-                          )}
+                          <p className="font-medium text-slate-800 p-3 bg-slate-50 rounded-xl text-sm border border-transparent truncate">
+                            {profile.email}
+                          </p>
                         </div>
 
                         <div className="flex flex-col gap-1.5">
@@ -2057,53 +2069,26 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                     </div>
                   </section>
 
-                  {/* Professional Credentials Table Card */}
+                  {/* Account Security Card */}
                   <section className="bg-white border border-slate-200 rounded-2xl p-6 md:p-8 shadow-sm">
                     <div className="flex items-center justify-between mb-6">
                       <h3 className="text-sm font-bold tracking-wider text-slate-400 uppercase flex items-center gap-2">
-                        <Award className="w-5 h-5 text-[#00288e]" />
-                        Professional Credentials
+                        <KeyRound className="w-5 h-5 text-[#00288e]" />
+                        Account Security
                       </h3>
-                      <button 
-                        onClick={() => setShowAddCredModal(true)}
-                        className="bg-blue-50 text-[#00288e] border border-blue-100 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wide flex items-center gap-1.5 hover:bg-blue-100 transition-colors"
-                      >
-                        <Upload className="w-4 h-4" />
-                        Upload New
-                      </button>
                     </div>
 
-                    <div className="overflow-x-auto scrollbar-hide">
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr className="border-b border-slate-200 text-xs font-bold text-slate-400 uppercase">
-                            <th className="pb-4">Type</th>
-                            <th className="pb-4 pl-4">License ID</th>
-                            <th className="pb-4 pl-4">Expiry Date</th>
-                            <th className="pb-4 text-right">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody className="text-sm divide-y divide-slate-100">
-                          {credentials.map((cred) => (
-                            <tr key={cred.id} className="hover:bg-slate-50/50 transition-colors">
-                              <td className="py-4 font-medium text-slate-900">{cred.type}</td>
-                              <td className="py-4 pl-4 font-mono text-xs text-slate-600">{cred.licenseId}</td>
-                              <td className="py-4 pl-4 text-slate-600">{cred.expiryDate}</td>
-                              <td className="py-4 text-right">
-                                <span className={`inline-flex px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wide uppercase ${
-                                  cred.status === 'ACTIVE' 
-                                    ? 'bg-green-100 text-green-700' 
-                                    : cred.status === 'EXPIRING SOON' 
-                                    ? 'bg-amber-100 text-amber-700' 
-                                    : 'bg-red-100 text-red-700'
-                                }`}>
-                                  {cred.status}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                    <div className="space-y-3">
+                      <p className="text-sm text-slate-600 leading-relaxed">
+                        Keep your account secure by updating your password regularly. You'll be asked to enter your current password to confirm the change.
+                      </p>
+                      <button 
+                        onClick={() => setShowPasswordModal(true)}
+                        className="w-full sm:w-auto px-5 py-2.5 bg-blue-50 text-[#00288e] border border-blue-100 rounded-xl text-xs font-bold uppercase tracking-wide flex items-center justify-center gap-2 hover:bg-blue-100 transition-colors"
+                      >
+                        <KeyRound className="w-4 h-4" />
+                        Change Password
+                      </button>
                     </div>
                   </section>
 
@@ -3346,76 +3331,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
         </button>
       </nav>
 
-      {/* MODAL 1: Upload New Credentials */}
-      {showAddCredModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[100] p-4 animate-fade-in">
-          <div className="bg-white rounded-2xl w-full max-w-md border border-slate-200 shadow-2xl p-6 relative">
-            <button 
-              onClick={() => setShowAddCredModal(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <form onSubmit={handleAddCredential} className="space-y-5">
-              <h3 className="text-lg font-bold text-slate-950">Add Certification Registry</h3>
-              <div className="space-y-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Credential Type</label>
-                  <select 
-                    value={newCredType}
-                    onChange={(e) => setNewCredType(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#dde1ff]"
-                  >
-                    <option>TREC Property Inspector</option>
-                    <option>Lead-Based Paint Certification</option>
-                    <option>WDI/Termite Technician</option>
-                    <option>HVAC Safety Certification</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">License ID / Cert Code</label>
-                  <input 
-                    type="text" 
-                    placeholder="e.g. LBP-12948" 
-                    value={newCredId}
-                    onChange={(e) => setNewCredId(e.target.value)}
-                    required
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#dde1ff]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Expiry Date</label>
-                  <input 
-                    type="text" 
-                    placeholder="e.g. Dec 15, 2027" 
-                    value={newCredExpiry}
-                    onChange={(e) => setNewCredExpiry(e.target.value)}
-                    required
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#dde1ff]"
-                  />
-                </div>
-              </div>
-              <div className="pt-2 flex justify-end gap-3">
-                <button 
-                  type="button" 
-                  onClick={() => setShowAddCredModal(false)}
-                  className="px-4 py-2 text-slate-500 hover:bg-slate-50 rounded-xl text-sm font-medium"
-                >
-                  Cancel
-                </button>
-                <button 
-                  type="submit" 
-                  className="px-5 py-2 bg-[#00288e] text-white hover:bg-[#1e40af] rounded-xl text-sm font-semibold"
-                >
-                  Add Cert
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL 2: Create New Inspection */}
+      {/* MODAL 1: Create New Inspection */}
       {showAddInspectionModal && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center z-[100] p-4 animate-fade-in">
           <div className="bg-white rounded-2xl w-full max-w-md border border-slate-200 shadow-2xl p-6 relative">
@@ -3541,7 +3457,20 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-sm"
                   />
                 </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Confirm New Password</label>
+                  <input 
+                    type="password" 
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="••••••••" 
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-sm"
+                  />
+                </div>
               </div>
+              {passwordError && (
+                <p className="text-xs text-red-600 font-semibold">{passwordError}</p>
+              )}
               <div className="pt-2 flex justify-end gap-3">
                 <button 
                   onClick={() => setShowPasswordModal(false)}
@@ -3550,13 +3479,11 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                   Cancel
                 </button>
                 <button 
-                  onClick={() => {
-                    alert("Password successfully upgraded via 256-bit protocol.");
-                    setShowPasswordModal(false);
-                  }}
-                  className="px-4 py-2 bg-[#00288e] text-white hover:bg-[#1e40af] text-xs font-bold uppercase tracking-wider rounded-xl"
+                  onClick={handleChangePassword}
+                  disabled={isChangingPassword}
+                  className="px-4 py-2 bg-[#00288e] text-white hover:bg-[#1e40af] disabled:bg-slate-300 text-xs font-bold uppercase tracking-wider rounded-xl"
                 >
-                  Verify Upgrade
+                  {isChangingPassword ? 'Updating...' : 'Verify Upgrade'}
                 </button>
               </div>
             </div>
