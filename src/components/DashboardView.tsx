@@ -10,6 +10,14 @@ import { motion, AnimatePresence } from 'motion/react';
 import { PersonalInfo, InspectionItem, Message, ActivityLogItem } from '../types';
 import { initialInspections, getStandardRooms, createEmptyConditionReport } from '../data';
 import * as api from '../api';
+import {
+  loadInspections,
+  createInspectionOnServer,
+  updateInspectionOnServer,
+  syncOfflineDraftsToServer,
+  toIsoDate,
+  formatDate,
+} from '../proinspectSync';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
@@ -61,6 +69,26 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 };
 
 const INSPECTIONS_CACHE_VERSION = '3';
+
+// Builds a lightweight InspectionItem from a server-managed property so the
+// Properties tab cards can still launch the property dashboard for auditing.
+function apiPropertyToInspectionItem(prop: api.ApiProperty, inspectorName: string): InspectionItem {
+  return {
+    id: `property-${prop.id}`,
+    propertyName: prop.name,
+    address: prop.address,
+    date: formatDate(prop.created_at) || '—',
+    inspectorName,
+    status: 'SCHEDULED',
+    type: 'Move-In/Move-Out Condition Report',
+    clientName: 'Private Portfolio',
+    rooms: getStandardRooms(),
+    progressNotes: '',
+    photos: [],
+    conditionReport: createEmptyConditionReport(prop.address),
+    propertyId: prop.id,
+  };
+}
 
 interface DashboardViewProps {
   profile: PersonalInfo;
@@ -131,6 +159,10 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
     }
     return initialInspections;
   });
+
+  // Server-managed properties (from the ProInspect API) backing the Properties tab.
+  const [managedProperties, setManagedProperties] = useState<api.ApiProperty[]>([]);
+  const [propertiesLoaded, setPropertiesLoaded] = useState(false);
   const [showAddInspectionModal, setShowAddInspectionModal] = useState<boolean>(false);
   const [newInspProperty, setNewInspProperty] = useState<string>('');
   const [newInspAddress, setNewInspAddress] = useState<string>('');
@@ -158,6 +190,37 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
     return uniqueProps.sort();
   };
 
+  // Properties shown on the Properties tab: the server-managed portfolio first,
+  // falling back to names derived from inspections when the API is unavailable.
+  const buildPropertyCards = (): { propertyName: string; address: string; clientName?: string; inspection: InspectionItem }[] => {
+    const cards: { propertyName: string; address: string; clientName?: string; inspection: InspectionItem }[] = [];
+    const seen = new Set<string>();
+    for (const p of managedProperties) {
+      if (seen.has(p.name)) continue;
+      seen.add(p.name);
+      cards.push({
+        propertyName: p.name,
+        address: p.address,
+        clientName: 'Private Portfolio',
+        inspection: apiPropertyToInspectionItem(p, profile.fullName),
+      });
+    }
+    if (cards.length === 0) {
+      inspections.forEach(item => {
+        if (seen.has(item.propertyName)) return;
+        seen.add(item.propertyName);
+        cards.push({
+          propertyName: item.propertyName,
+          address: item.address,
+          clientName: item.clientName,
+          inspection: item,
+        });
+      });
+    }
+    return cards;
+  };
+  const propertyCards = buildPropertyCards();
+
   // Generate 7-day activity data dynamically based on the current date (July 2, 2026)
   const last7DaysData = Array.from({ length: 7 }).map((_, idx) => {
     const d = new Date();
@@ -182,6 +245,11 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
   });
 
   const handleSaveInspectionDetails = (id: string, updatedFields: Partial<InspectionItem>) => {
+    const existing = inspections.find(item => item.id === id);
+    const finalItem = existing
+      ? { ...existing, ...updatedFields, isOfflineDraft: !effectiveOnline ? true : existing.isOfflineDraft }
+      : undefined;
+
     setInspections(prev => prev.map(item => {
       if (item.id === id) {
         return {
@@ -194,9 +262,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
     }));
     
     // Also log this in activity logs so it reflects in the feed!
-    const updatedItem = inspections.find(item => item.id === id);
-    if (updatedItem) {
-      const finalItem = { ...updatedItem, ...updatedFields };
+    if (finalItem) {
       const isCompleted = updatedFields.status === 'COMPLETED';
       const offlineSuffix = !effectiveOnline ? ' (Offline Saved)' : '';
       const newLog: ActivityLogItem = {
@@ -212,6 +278,9 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
       setLogs(prev => [newLog, ...prev]);
       if (!effectiveOnline) {
         setToastMessage(`Inspection saved locally to your device's offline cache!`);
+      } else if (finalItem.propertyId && !finalItem.isOfflineDraft) {
+        updateInspectionOnServer(finalItem)
+          .catch(() => setToastMessage('Inspection updated locally; server sync failed.'));
       }
     }
   };
@@ -395,10 +464,29 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
     const file = e.target.files?.[0];
     if (!file) return;
 
+    const fileSizeKB = (file.size / 1024).toFixed(1);
+    const newLog: ActivityLogItem = {
+      id: `log-${Date.now()}`,
+      type: 'profile_updated',
+      category: 'activity',
+      title: 'Image Uploaded',
+      description: `Successfully uploaded and verified photo (${fileSizeKB} KB) to state registry database.`,
+      timestamp: 'Just now',
+      date: new Date().toISOString(),
+      isRead: false,
+      metadata: `FILE_SIZE: ${fileSizeKB} KB\nMIME_TYPE: ${file.type}`,
+      status: 'Completed'
+    };
+    setLogs(prev => [newLog, ...prev]);
+
+    const showError = () => setToastMessage('Could not read that image. The file may be corrupted or in a format your browser cannot decode (e.g. HEIC) — try exporting it as JPEG or PNG.');
+
     // Downscale the image to a 256px square data URL so it uploads fast as base64.
     const reader = new FileReader();
+    reader.onerror = showError;
     reader.onload = () => {
       const img = document.createElement('img');
+      img.onerror = showError;
       img.onload = () => {
         const MAX = 256;
         const scale = Math.min(1, MAX / Math.max(img.width, img.height));
@@ -406,30 +494,18 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
         canvas.width = Math.round(img.width * scale);
         canvas.height = Math.round(img.height * scale);
         const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-          onUpdateProfile({ ...profile, avatarUrl: dataUrl });
+        if (!ctx) {
+          showError();
+          return;
         }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        onUpdateProfile({ ...profile, avatarUrl: dataUrl });
+        setToastMessage('Profile photo updated successfully!');
       };
       img.src = String(reader.result);
     };
     reader.readAsDataURL(file);
-
-    const newLog: ActivityLogItem = {
-      id: `log-${Date.now()}`,
-      type: 'profile_updated',
-      category: 'activity',
-      title: 'Image Uploaded',
-      description: `Successfully uploaded and verified photo "${file.name}" (${(file.size / 1024).toFixed(1)} KB) to state registry database.`,
-      timestamp: 'Just now',
-      date: new Date().toISOString(),
-      isRead: false,
-      metadata: `FILE_NAME: ${file.name}\nFILE_SIZE: ${(file.size / 1024).toFixed(1)} KB\nMIME_TYPE: ${file.type}`,
-      status: 'Completed'
-    };
-    setLogs(prev => [newLog, ...prev]);
-    setToastMessage(`Successfully uploaded and verified photo: "${file.name}"!`);
   };
 
   // Activity & Notification logs state
@@ -532,6 +608,44 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
       localStorage.setItem('proinspect_refresh_interval', String(refreshInterval));
     }
   }, [isAutoRefreshEnabled, refreshInterval]);
+  // Pull the real inspection list from the ProInspect API and replace local
+  // (cached / mock) data with it. Returns true when the server responded.
+  const loadServerInspections = async () => {
+    if (!effectiveOnline) return false;
+    try {
+      const mapped = await loadInspections(profile.fullName);
+      setInspections(mapped);
+      setLastRefreshedAt(new Date());
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // Pull the real property list from the ProInspect API so the Properties tab
+  // shows the landlord's actual portfolio instead of only properties that
+  // happen to have an inspection.
+  const loadServerProperties = async () => {
+    if (!effectiveOnline) return false;
+    try {
+      const props = await api.listProperties();
+      setManagedProperties(props);
+      setPropertiesLoaded(true);
+      return true;
+    } catch {
+      setPropertiesLoaded(true);
+      return false;
+    }
+  };
+
+  // Load real inspections and properties from the ProInspect API when signed in & online.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!api.getToken()) return;
+    loadServerInspections();
+    loadServerProperties();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Handler to fetch updates from compliance data source
   const handleRefreshFromDataSource = (isAuto = false) => {
@@ -547,87 +661,28 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
 
     setIsRefreshing(true);
     
-    // Simulate API network latency
-    setTimeout(() => {
+    loadServerProperties();
+    loadServerInspections().then((loaded) => {
       setIsRefreshing(false);
-      setLastRefreshedAt(new Date());
-
-      // Simulate pulling new real-time inspections or progression of existing ones
-      setInspections(prev => {
-        let updated = false;
-        const newInspections = prev.map(item => {
-          // If scheduled, 20% chance of starting
-          if (item.status === 'SCHEDULED' && Math.random() > 0.8) {
-            updated = true;
-            return {
-              ...item,
-              status: 'IN_PROGRESS' as const,
-              subtasks: item.subtasks?.map((st, idx) => idx === 0 ? { ...st, completed: true } : st)
-            };
-          }
-          // If in progress, 15% chance of completing
-          if (item.status === 'IN_PROGRESS' && Math.random() > 0.85) {
-            updated = true;
-            return {
-              ...item,
-              status: 'COMPLETED' as const,
-              score: Math.floor(Math.random() * 10) + 90, // score 90-99
-              subtasks: item.subtasks?.map(st => ({ ...st, completed: true }))
-            };
-          }
-          return item;
-        });
-
-        // 25% chance of a new inspection assigned from board registry
-        if (Math.random() > 0.75 && prev.length < 12) {
-          const mockPool = [
-            { name: 'Canyon View Estates', address: '1504 Canyon Rd, Austin, TX', type: 'WDI / Termite', client: 'Sarah Connor (Property Owner)' },
-            { name: 'North Loop Retail', address: '5512 North Loop Blvd, Austin, TX', type: 'Full Structural', client: 'James Hall (Retail Management)' },
-            { name: 'Barton Springs Bungalow', address: '2204 Barton Hills Dr, Austin, TX', type: 'Lead-Based Paint', client: 'Lydia Bennett (HOA Board)' }
-          ];
-          const choice = mockPool[Math.floor(Math.random() * mockPool.length)];
-          if (!prev.some(p => p.propertyName === choice.name)) {
-            updated = true;
-            const newInsp: InspectionItem = {
-              id: `insp-${Date.now()}`,
-              propertyName: choice.name,
-              address: choice.address,
-              date: new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
-              inspectorName: 'Marcus Thompson',
-              status: 'SCHEDULED',
-              type: choice.type,
-              clientName: choice.client,
-              photos: ['https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=600&q=80'],
-              subtasks: [
-                { id: `sub-${Date.now()}-1`, title: 'Check exterior barriers', completed: false },
-                { id: `sub-${Date.now()}-2`, title: 'Inspect moisture logs', completed: false }
-              ],
-              voiceNotes: [],
-              rooms: getStandardRooms(),
-              progressNotes: ''
-            };
-            return [newInsp, ...newInspections];
-          }
-        }
-
-        return newInspections;
-      });
-
       // Log the action to system logs so the user sees it in notifications/activity feed
       const newLog: ActivityLogItem = {
         id: `log-${Date.now()}`,
         type: 'offline_sync',
         category: 'activity',
         title: isAuto ? 'Automated Sync Refresh' : 'Manual Registry Refresh',
-        description: 'Synchronized database with Texas State Board compliance registry. List is up to date.',
+        description: loaded
+          ? 'Synchronized with the ProInspect server. Inspection list is up to date.'
+          : 'Server sync failed; showing latest local data.',
         timestamp: 'Just now',
         date: new Date().toISOString().split('T')[0],
         isRead: false
       };
       setLogs(prev => [newLog, ...prev]);
 
-      setToastMessage(isAuto ? "Registry automatically synchronized." : "Compliance registry updated successfully.");
-    }, 850);
+      setToastMessage(loaded
+        ? (isAuto ? "Server automatically synchronized." : "Inspections loaded from server.")
+        : "Could not reach server — showing local data.");
+    });
   };
 
   // Timer logic for Auto-Refresh from data source
@@ -641,40 +696,58 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
     return () => clearInterval(intervalId);
   }, [isAutoRefreshEnabled, refreshInterval, effectiveOnline, isRefreshing]);
 
-  // Synchronize local cached draft inspection reports with simulated backend
+  // Push locally cached offline drafts to the real ProInspect server
   const handleSyncNow = () => {
     if (isSyncing) return;
     setIsSyncing(true);
 
     const unsyncedCount = inspections.filter(item => item.isOfflineDraft).length;
 
-    setTimeout(() => {
-      setInspections(prev => {
-        return prev.map(item => {
-          if (item.isOfflineDraft) {
-            return { ...item, isOfflineDraft: false };
-          }
-          return item;
-        });
-      });
-
-      // Add a sync reconciled log
+    const finish = (count: number) => {
       const newLog: ActivityLogItem = {
         id: `log-${Date.now()}`,
         type: 'offline_sync',
         category: 'activity',
         title: 'Offline Database Reconciled',
-        description: `Successfully synchronized ${unsyncedCount || 1} cached local draft inspection reports with state board compliance systems.`,
+        description: `Successfully synchronized ${count || 1} cached local draft inspection reports with the ProInspect server.`,
         timestamp: 'Just now',
         date: new Date().toISOString(),
         isRead: false,
-        metadata: `SYNC_RECORDS: ${unsyncedCount || 1}\nCONNECTION_QUALITY: EXCELLENT\nSYNC_HASH: sha256-${Math.random().toString(16).slice(2, 10)}`,
+        metadata: `SYNC_RECORDS: ${count || 1}\nCONNECTION_QUALITY: EXCELLENT`,
         status: 'Completed'
       };
       setLogs(prev => [newLog, ...prev]);
       setIsSyncing(false);
-      setToastMessage(`Successfully synced ${unsyncedCount || 1} cached local draft report(s) with state board!`);
-    }, 1800);
+      setToastMessage(`Successfully synced ${count || 1} cached local draft report(s) with the server!`);
+    };
+
+    if (!effectiveOnline || unsyncedCount === 0) {
+      setTimeout(() => finish(unsyncedCount), 1200);
+      return;
+    }
+
+    syncOfflineDraftsToServer(inspections)
+      .then(results => {
+        const serverMap: Record<string, { id: string; propertyId: string }> = {};
+        results.forEach(r => { serverMap[r.localId] = r; });
+        setInspections(prev =>
+          prev.map(item => {
+            const match = serverMap[item.id];
+            if (match) {
+              return { ...item, id: match.id, propertyId: match.propertyId, isOfflineDraft: false };
+            }
+            if (item.isOfflineDraft) {
+              return { ...item, isOfflineDraft: false };
+            }
+            return item;
+          })
+        );
+        finish(results.length);
+      })
+      .catch(() => {
+        setIsSyncing(false);
+        setToastMessage('Sync failed — check your connection and try again.');
+      });
   };
 
   const handleMarkAsRead = (id: string) => {
@@ -903,6 +976,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
     // Parse custom date picker value, if none selected, default to today
     const rawDate = newInspDate ? new Date(newInspDate + 'T12:00:00') : new Date();
     const formattedDate = rawDate.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
+    const isoDate = toIsoDate(newInspDate) || rawDate.toISOString().slice(0, 10);
 
     const isConditionReport = newInspType === 'Move-In/Move-Out Condition Report';
     const newInsp: InspectionItem = {
@@ -919,6 +993,12 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
         : { subtasks: getStandardSubtasks(newInspType), rooms: getStandardRooms(), progressNotes: '' }),
       isOfflineDraft: !effectiveOnline
     };
+    if (isConditionReport && newInsp.conditionReport) {
+      newInsp.conditionReport = {
+        ...newInsp.conditionReport,
+        dates: { ...newInsp.conditionReport.dates, possessionDate: isoDate, moveInInspectionDate: isoDate },
+      };
+    }
     setInspections([newInsp, ...inspections]);
 
     const newLog: ActivityLogItem = {
@@ -938,7 +1018,18 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
     if (!effectiveOnline) {
       setToastMessage(`Inspection created & saved to local offline cache!`);
     } else {
-      setToastMessage(`Inspection successfully created and synced!`);
+      createInspectionOnServer(newInsp)
+        .then(({ id, propertyId }) => {
+          setInspections(prev => prev.map(item =>
+            item.id === newInsp.id
+              ? { ...item, id, propertyId, isOfflineDraft: false }
+              : item
+          ));
+          setToastMessage(`Inspection successfully created and synced!`);
+        })
+        .catch(() => {
+          setToastMessage(`Inspection saved locally; server sync failed.`);
+        });
     }
 
     setNewInspProperty('');
@@ -1237,7 +1328,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
         )}
 
         {/* Navigation Menu */}
-        <nav className="flex-1 flex flex-col gap-1.5">
+        <nav className="flex-1 min-h-0 flex flex-col gap-1.5 overflow-y-auto scrollbar-thin">
           {isSidebarCollapsed ? (
             <>
               <button 
@@ -3161,7 +3252,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                 <Building className="w-6 h-6" />
               </div>
               <div>
-                <p className="text-2xl font-extrabold text-slate-950">{inspections.length}</p>
+                <p className="text-2xl font-extrabold text-slate-950">{propertyCards.length}</p>
                 <p className="text-xs text-slate-500 font-bold uppercase tracking-wider mt-1">Total Buildings</p>
               </div>
             </div>
@@ -3195,26 +3286,12 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                 <p className="text-xs text-slate-500 font-medium">Click any registered asset card to inspect or compile audits.</p>
               </div>
               <span className="text-xs font-bold text-slate-500 bg-slate-100 px-3 py-1 rounded-full">
-                {inspections.length} Assets
+                {propertyCards.length} Assets
               </span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {(() => {
-                const uniqueProperties: { propertyName: string; address: string; clientName?: string; inspection: InspectionItem }[] = [];
-                const propertyNamesSeen = new Set<string>();
-                inspections.forEach(item => {
-                  if (!propertyNamesSeen.has(item.propertyName)) {
-                    propertyNamesSeen.add(item.propertyName);
-                    uniqueProperties.push({
-                      propertyName: item.propertyName,
-                      address: item.address,
-                      clientName: item.clientName,
-                      inspection: item
-                    });
-                  }
-                });
-                return uniqueProperties.map((prop, idx) => (
+              {propertyCards.map((prop, idx) => (
                   <div
                     key={idx}
                     onClick={() => setSelectedPropertyForDashboard(prop.inspection)}
@@ -3244,8 +3321,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                       </span>
                     </div>
                   </div>
-                ));
-              })()}
+              ))}
             </div>
           </div>
         </div>

@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Building2, ArrowRight, CheckCircle2, ShieldCheck, ClipboardList, 
-  Camera, FileText, ChevronRight, Tablet, Phone, Star, Play, X, Mail
+  Camera, FileText, ChevronRight, Tablet, Phone, Star, Play, X, Mail,
+  LayoutDashboard
 } from 'lucide-react';
 
 interface LandingViewProps {
@@ -10,13 +11,17 @@ interface LandingViewProps {
   onNavigateToPricing: () => void;
   onSignIn: () => void;
   onTriggerToast: (message: string) => void;
+  isLoggedIn: boolean;
+  onGoToDashboard: () => void;
 }
 
 export default function LandingView({ 
   onStartFreeTrial, 
   onNavigateToPricing,
   onSignIn,
-  onTriggerToast 
+  onTriggerToast,
+  isLoggedIn,
+  onGoToDashboard
 }: LandingViewProps) {
   const [showDemoModal, setShowDemoModal] = useState(false);
   const [demoName, setDemoName] = useState('');
@@ -80,24 +85,37 @@ export default function LandingView({
 
           {/* CTA Group */}
           <div className="flex items-center gap-3.5">
-            <button 
-              onClick={() => setShowDemoModal(true)}
-              className="text-sm font-bold text-slate-600 hover:text-[#00288e] px-4 py-2 transition-colors cursor-pointer"
-            >
-              Get a Demo
-            </button>
-            <button 
-              onClick={onStartFreeTrial}
-              className="bg-[#00288e] hover:bg-blue-800 text-white text-sm font-bold px-5 py-2.5 rounded-xl transition-all shadow-md shadow-blue-900/10 hover:shadow-lg cursor-pointer flex items-center gap-1.5"
-            >
-              <span>Start Free Trial</span>
-            </button>
-            <button 
-              onClick={onSignIn}
-              className="text-sm font-bold text-slate-600 hover:text-[#00288e] px-4 py-2 transition-colors cursor-pointer"
-            >
-              Sign In
-            </button>
+            
+            {isLoggedIn ? (
+              <button 
+                onClick={onGoToDashboard}
+                className="flex items-center gap-1.5 text-sm font-bold text-[#00288e] bg-white border-2 border-[#00288e]/15 hover:bg-[#00288e] hover:text-white px-4 py-2 rounded-xl transition-all cursor-pointer"
+              >
+                <LayoutDashboard className="w-4 h-4" />
+                <span>Go to Dashboard</span>
+              </button>
+            ) : (
+              <>
+                <button 
+                  onClick={() => setShowDemoModal(true)}
+                  className="text-sm font-bold text-slate-600 hover:text-[#00288e] px-4 py-2 transition-colors cursor-pointer"
+                >
+                  Get a Demo
+                </button>
+                <button 
+                  onClick={onStartFreeTrial}
+                  className="bg-[#00288e] hover:bg-blue-800 text-white text-sm font-bold px-5 py-2.5 rounded-xl transition-all shadow-md shadow-blue-900/10 hover:shadow-lg cursor-pointer flex items-center gap-1.5"
+                >
+                  <span>Start Free Trial</span>
+                </button>
+                <button 
+                  onClick={onSignIn}
+                  className="text-sm font-bold text-slate-600 hover:text-[#00288e] px-4 py-2 transition-colors cursor-pointer"
+                >
+                  Sign In
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>

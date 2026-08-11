@@ -18,6 +18,7 @@ export default function App() {
   const [showCelebration, setShowCelebration] = useState<boolean>(false);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(Boolean(api.getToken()));
 
   useEffect(() => {
     if (toastMessage) {
@@ -36,6 +37,7 @@ export default function App() {
     api
       .fetchMe()
       .then((user) => {
+        setIsLoggedIn(true);
         setProfile((prev) => ({
           ...prev,
           fullName: user.name || prev.fullName,
@@ -44,6 +46,7 @@ export default function App() {
         }));
       })
       .catch(() => {
+        setIsLoggedIn(false);
         api.clearToken();
       });
   }, []);
@@ -125,12 +128,15 @@ export default function App() {
             onNavigateToPricing={() => setCurrentView('pricing')}
             onSignIn={() => setCurrentView('signin')}
             onTriggerToast={(msg) => setToastMessage(msg)}
+            isLoggedIn={isLoggedIn}
+            onGoToDashboard={() => setCurrentView('dashboard')}
           />
         )}
 
         {currentView === 'signin' && (
           <SignInView 
             onSignInSuccess={(info) => {
+              setIsLoggedIn(true);
               setProfile(prev => ({
                 ...prev,
                 fullName: info.fullName || prev.fullName,
@@ -163,6 +169,7 @@ export default function App() {
             onUpdateProfile={handleUpdateProfile}
             onSignOut={() => {
               api.clearToken();
+              setIsLoggedIn(false);
               setProfile(initialProfile);
               setCurrentView('landing');
             }}

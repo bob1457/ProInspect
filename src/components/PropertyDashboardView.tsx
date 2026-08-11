@@ -687,11 +687,17 @@ export default function PropertyDashboardView({
               <span>{syncing ? 'Syncing...' : 'Sync Data'}</span>
             </button>
             <div className="w-11 h-11 rounded-xl overflow-hidden bg-slate-200 ring-2 ring-indigo-100 flex-shrink-0">
-              <img 
-                src="https://lh3.googleusercontent.com/aida-public/AB6AXuB7Xp4VxLGrte8hgcQHWNF75dZHLet1-pAjY8Uk6GMrNj7O9kfh6-l34bIcHkKbLTINyYWrEpL3B7YTMKRZ6sdkDW8gIayCcAiNf-jTXzf1qoX2pWeyXoQeBK7LtGbPERNgsmk70Ha5kSivRDvLQocjt7m-7OTHvCuqVdoUoPh2JPhkqoMIvPaP4H0l6jiL9k4Tp2wI-1OMJktHCtk-fleHKUPKxJGX9eiU1CnocIYK6H3uWnz45ccw_hDjel2nx-a47dNPqN6LA_E" 
-                alt="Avatar" 
-                className="w-full h-full object-cover"
-              />
+              {profile.avatarUrl ? (
+                <img 
+                  src={profile.avatarUrl}
+                  alt="Avatar" 
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-slate-400">
+                  <User className="w-5 h-5" />
+                </div>
+              )}
             </div>
           </div>
         </div>

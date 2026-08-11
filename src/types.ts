@@ -174,6 +174,13 @@ export interface InspectionItem {
   // inspections. Kept separate from `conditionReport` so plain audits never trip
   // the Move-In/Move-Out phase/signing UI that keys off `!!conditionReport`.
   roomConditions?: ConditionReportRoom[];
+  // Backend linkage fields (populated when an inspection is synced to the API).
+  propertyId?: string;
+  tenantId?: string;
+  landlordId?: string;
+  leaseId?: string;
+  version?: number;
+  inspectionType?: 'move_in' | 'move_out';
 }
 
 export interface OnboardingState {
