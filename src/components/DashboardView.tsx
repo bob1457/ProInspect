@@ -84,9 +84,16 @@ function apiPropertyToInspectionItem(prop: api.ApiProperty, inspectorName: strin
     clientName: 'Private Portfolio',
     rooms: getStandardRooms(),
     progressNotes: '',
-    photos: [],
+    photos: prop.images && prop.images.length > 0 ? prop.images.slice() : [],
     conditionReport: createEmptyConditionReport(prop.address),
     propertyId: prop.id,
+    images: prop.images && prop.images.length > 0 ? prop.images.slice() : undefined,
+    bedrooms: prop.bedrooms ?? undefined,
+    bathrooms: prop.bathrooms ?? undefined,
+    kitchens: prop.kitchens ?? undefined,
+    price: prop.price ?? undefined,
+    sqft: prop.sqft ?? undefined,
+    description: prop.description ?? undefined,
   };
 }
 

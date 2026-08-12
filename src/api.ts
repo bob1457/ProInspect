@@ -238,6 +238,16 @@ export interface ApiProperty {
   name: string;
   address: string;
   created_at: string;
+  price?: number | null;
+  bedrooms?: number | null;
+  kitchens?: number | null;
+  bathrooms?: number | null;
+  parking?: number | null;
+  sqft?: number | null;
+  property_type?: string | null;
+  rental_status?: string | null;
+  description?: string | null;
+  images?: string[];
 }
 
 export interface ApiTenant {
@@ -323,6 +333,16 @@ export function deleteInspection(id: string): Promise<void> {
 
 export function listProperties(): Promise<ApiProperty[]> {
   return request<ApiProperty[]>('/api/v1/proinspect/properties');
+}
+
+export function getProperty(id: string): Promise<ApiProperty> {
+  return request<ApiProperty>(`/api/v1/proinspect/properties/${id}`);
+}
+
+export function geocodeAddress(address: string): Promise<{ lat: number; lng: number }> {
+  return request<{ lat: number; lng: number }>(
+    `/api/v1/proinspect/geocode?address=${encodeURIComponent(address)}`
+  );
 }
 
 export function createProperty(payload: { name: string; address: string }): Promise<ApiProperty> {

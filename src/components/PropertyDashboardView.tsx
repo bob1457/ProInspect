@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  Building, Check, CheckCircle2, AlertTriangle, Clock, ArrowRight, Search, 
+  Building, Check, CheckCircle2, AlertTriangle, ArrowRight, Search, 
   Filter, Download, RefreshCw, FileText, MapPin, User, Home, Utensils, 
   Bath, Tv, Cloud, Sliders, X, ChevronRight, ChevronLeft, Sparkles, Mic, MicOff, Send, Save, ClipboardList, LogOut,
   PenTool, Trash2, Camera, Upload, Image, Eye
@@ -8,6 +8,8 @@ import {
 import { InspectionItem, PersonalInfo, ActivityLogItem, ConditionCode, ConditionReport, ConditionReportRoom } from '../types';
 import { RTB27_ROOM_TEMPLATE, getConditionReportRooms, createRoomInstance } from '../data';
 import RTB27Report, { RTB27ReportScope } from './RTB27Report';
+import PropertyLeafletMap from './PropertyLeafletMap';
+import * as api from '../api';
 
 interface PropertyDashboardViewProps {
   property: InspectionItem;
@@ -190,6 +192,48 @@ export default function PropertyDashboardView({
 
   // Photo & Camera States for active room audit
   const [photos, setPhotos] = useState<string[]>(property.photos || []);
+
+  // Property-level facts (image + room counts) fetched from the backend so the
+  // dashboard reflects the freshest data instead of the card that launched it.
+  const [propertyFacts, setPropertyFacts] = useState<{
+    images: string[];
+    bedrooms?: number;
+    bathrooms?: number;
+    kitchens?: number;
+    description?: string;
+  }>({
+    images: (property.images || []).filter(Boolean),
+    bedrooms: property.bedrooms,
+    bathrooms: property.bathrooms,
+    kitchens: property.kitchens,
+    description: property.description,
+  });
+
+  useEffect(() => {
+    if (!property.propertyId) return;
+    let cancelled = false;
+    api
+      .getProperty(property.propertyId)
+      .then((prop) => {
+        if (cancelled) return;
+        const images = (prop.images || []).filter(Boolean);
+        setPropertyFacts({
+          images,
+          bedrooms: prop.bedrooms ?? undefined,
+          bathrooms: prop.bathrooms ?? undefined,
+          kitchens: prop.kitchens ?? undefined,
+          description: prop.description ?? undefined,
+        });
+        setPhotos(prev => (prev.length > 0 ? prev : images));
+      })
+      .catch(() => {
+        // Backend unreachable — keep the data already passed from the card.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [property.propertyId]);
+
   const [cameraActive, setCameraActive] = useState(false);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -466,11 +510,7 @@ export default function PropertyDashboardView({
   };
 
   // Static reports list under the selected property context
-  const subReports = [
-    { unit: "Unit 4A - Residence", date: "Oct 24, 2023", inspector: "S. Mitchell", status: "Sent", score: 98 },
-    { unit: "Unit 4B - Active Portfolio", date: property.date, inspector: profile.fullName, status: property.status === 'COMPLETED' ? "Sent" : "Draft", score: property.score || 85 },
-    { unit: "Commercial Suite 12", date: "Oct 22, 2023", inspector: "L. Chen", status: "Action Required", score: 62 },
-  ];
+  // NOTE: Intentionally empty until backed by real data from the API.
 
   return (
     <div className="flex flex-col md:flex-row min-h-screen md:fixed md:inset-0 md:z-[80] md:overflow-hidden bg-slate-50 text-slate-800 antialiased font-sans">
@@ -713,11 +753,17 @@ export default function PropertyDashboardView({
               <div className="lg:col-span-2 bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-sm flex flex-col sm:flex-row">
                 {/* Photo block */}
                 <div className="w-full sm:w-[45%] relative min-h-[220px] bg-slate-100 shrink-0">
-                  <img 
-                    src={photos && photos.length > 0 ? photos[0] : "https://images.unsplash.com/photo-1570129477492-45c003edd2be?auto=format&fit=crop&w=600&q=80"} 
-                    alt="Active Property" 
-                    className="w-full h-full object-cover"
-                  />
+                  {photos && photos.length > 0 ? (
+                    <img 
+                      src={photos[0]} 
+                      alt="Active Property" 
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-indigo-50 to-slate-100">
+                      <Building className="w-14 h-14 text-indigo-200" />
+                    </div>
+                  )}
                   <span className="absolute top-4 left-4 text-[10px] font-black tracking-wider text-white bg-blue-600 px-3 py-1.5 rounded-lg uppercase shadow-md">
                     {property.status === 'COMPLETED' ? 'Completed' : 'In Progress'}
                   </span>
@@ -887,70 +933,76 @@ export default function PropertyDashboardView({
               </div>
             </div>
 
-            {/* ROW 2: Statistics & Mock Location Map */}
+            {/* ROW 2: Property Components & Location Map */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
               
-              {/* Stats Cards grid */}
-              <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-5">
+              {/* Left column: property components on top, description below */}
+              <div className="lg:col-span-2 flex flex-col gap-5">
                 
-                {/* Stat 1 */}
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-                  <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
-                    Total Inspections
-                  </span>
-                  <div className="flex items-baseline gap-2 mt-4">
-                    <strong className="text-3xl font-black text-slate-900">24</strong>
-                    <span className="text-[10px] text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded font-black">
-                      +4 this week
+                {/* Property component cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                  
+                  {/* Stat 1: Bedrooms */}
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
+                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                      Bedrooms
                     </span>
+                    <div className="flex items-baseline gap-2 mt-4">
+                      <strong className="text-3xl font-black text-slate-900">
+                        {propertyFacts.bedrooms ?? '—'}
+                      </strong>
+                      <Home className="w-4 h-4 text-[#00288e]" />
+                    </div>
                   </div>
+
+                  {/* Stat 2: Bathrooms */}
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
+                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                      Bathrooms
+                    </span>
+                    <div className="flex items-baseline gap-2 mt-4">
+                      <strong className="text-3xl font-black text-slate-900">
+                        {propertyFacts.bathrooms ?? '—'}
+                      </strong>
+                      <Bath className="w-4 h-4 text-[#00288e]" />
+                    </div>
+                  </div>
+
+                  {/* Stat 3: Kitchens */}
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
+                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                      Kitchens
+                    </span>
+                    <div className="flex items-baseline gap-2 mt-4">
+                      <strong className="text-3xl font-black text-slate-900">
+                        {propertyFacts.kitchens ?? '—'}
+                      </strong>
+                      <Utensils className="w-4 h-4 text-[#00288e]" />
+                    </div>
+                  </div>
+
                 </div>
 
-                {/* Stat 2 */}
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-                  <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
-                    Pending
-                  </span>
-                  <div className="flex items-baseline gap-2 mt-4">
-                    <strong className="text-3xl font-black text-slate-900">3</strong>
-                    <Clock className="w-4 h-4 text-[#00288e]" />
-                  </div>
-                </div>
-
-                {/* Stat 3 */}
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-                  <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
-                    Completed Month
-                  </span>
-                  <div className="flex items-baseline gap-2 mt-4">
-                    <strong className="text-3xl font-black text-slate-900">12</strong>
-                    <span className="text-xs text-slate-400 font-bold">/ 15 Goal</span>
-                  </div>
+                {/* Property description box — spans the full left column */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
+                  <h4 className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                    Description
+                  </h4>
+                  <p className="mt-3 text-sm text-slate-700 leading-relaxed line-clamp-4">
+                    {propertyFacts.description || 'No description available for this property.'}
+                  </p>
                 </div>
 
               </div>
 
-              {/* Map Location Placeholder Card */}
+              {/* Property Location Map Card — full height of the left column */}
               <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col">
-                <div className="h-32 bg-slate-100 relative shrink-0">
-                  {/* Grid layout mockup with SVGs to simulate Map */}
-                  <div className="absolute inset-0 opacity-40 bg-[radial-gradient(#cbd5e1_1.5px,transparent_1.5px)] [background-size:12px_12px] [mask-image:radial-gradient(ellipse_50%_50%_at_50%_50%,#000_60%,transparent_100%)]" />
-                  
-                  {/* Streets */}
-                  <div className="absolute top-1/2 left-0 w-full h-1.5 bg-slate-300 transform -translate-y-1/2" />
-                  <div className="absolute top-0 left-1/3 w-1.5 h-full bg-slate-300" />
-                  <div className="absolute top-0 left-2/3 w-1.5 h-full bg-slate-300" />
-                  
-                  {/* Pins */}
-                  <div className="absolute top-8 left-1/4 w-3 h-3 bg-indigo-600 rounded-full animate-pulse" />
-                  <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 bg-indigo-800 rounded-full flex items-center justify-center">
-                    <MapPin className="w-3 h-3 text-white" />
-                  </div>
-                  <div className="absolute bottom-6 right-1/4 w-3.5 h-3.5 bg-emerald-500 rounded-full" />
+                <div className="flex-1 min-h-[260px] bg-slate-100 relative">
+                  <PropertyLeafletMap address={property.address} />
                 </div>
                 <div className="p-4 bg-white flex-1 flex flex-col justify-center">
-                  <h4 className="text-xs font-extrabold text-slate-900">Properties Nearby</h4>
-                  <p className="text-[10px] text-slate-500 font-semibold mt-1">4 items require attention in your area</p>
+                  <h4 className="text-xs font-extrabold text-slate-900">Property Location</h4>
+                  <p className="text-[10px] text-slate-500 font-semibold mt-1">Map view of {property.address}</p>
                 </div>
               </div>
 
@@ -992,44 +1044,17 @@ export default function PropertyDashboardView({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
-                    {subReports.map((rep, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="p-4 pl-6">
-                          <div>
-                            <p className="font-bold text-slate-900">{rep.unit}</p>
-                            <p className="text-[10px] text-slate-400 font-semibold mt-0.5">{property.address}</p>
-                          </div>
-                        </td>
-                        <td className="p-4 text-slate-600 font-medium">{rep.date}</td>
-                        <td className="p-4">
-                          <div className="flex items-center gap-2">
-                            <div className="w-6 h-6 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-[10px] font-bold text-indigo-900 shrink-0">
-                              {rep.inspector.charAt(0)}
-                            </div>
-                            <span className="text-slate-700 font-semibold">{rep.inspector}</span>
-                          </div>
-                        </td>
-                        <td className="p-4">
-                          <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide ${
-                            rep.status === 'Sent' 
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' 
-                              : rep.status === 'Draft' 
-                              ? 'bg-blue-50 text-blue-700 border border-blue-100' 
-                              : 'bg-rose-50 text-rose-700 border border-rose-100'
-                          }`}>
-                            {rep.status}
-                          </span>
-                        </td>
-                        <td className="p-4 pr-6 text-right">
-                          <button 
-                            onClick={() => onTriggerToast(`📂 Loaded details for "${rep.unit}"`)}
-                            className="text-indigo-600 hover:text-indigo-800 text-xs font-bold bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition-all cursor-pointer"
-                          >
-                            View
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    <tr>
+                      <td colSpan={5} className="p-10">
+                        <div className="flex flex-col items-center gap-2 text-center">
+                          <FileText className="w-8 h-8 text-slate-300" />
+                          <p className="text-xs font-bold text-slate-400">No reports yet</p>
+                          <p className="text-[10px] text-slate-400 font-medium">
+                            Completed reports will appear here once available.
+                          </p>
+                        </div>
+                      </td>
+                    </tr>
                   </tbody>
                 </table>
               </div>

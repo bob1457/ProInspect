@@ -181,6 +181,14 @@ export interface InspectionItem {
   leaseId?: string;
   version?: number;
   inspectionType?: 'move_in' | 'move_out';
+  // Property-level facts synced from the backend `properties` collection.
+  images?: string[];
+  bedrooms?: number;
+  bathrooms?: number;
+  kitchens?: number;
+  price?: number;
+  sqft?: number;
+  description?: string;
 }
 
 export interface OnboardingState {
