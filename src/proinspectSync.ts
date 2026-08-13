@@ -28,15 +28,17 @@ export function toIsoDate(value?: string | null): string | undefined {
 }
 
 const UI_STATUS: Record<string, InspectionItem['status']> = {
+  new: 'NEW',
+  draft: 'NEW',
+  scheduled: 'SCHEDULED',
+  in_progress: 'IN_PROGRESS',
   completed: 'COMPLETED',
   signed: 'COMPLETED',
-  in_progress: 'IN_PROGRESS',
-  scheduled: 'SCHEDULED',
-  draft: 'SCHEDULED',
   archived: 'COMPLETED',
 };
 
 const API_STATUS: Record<InspectionItem['status'], api.ApiInspectionStatus> = {
+  NEW: 'new',
   COMPLETED: 'completed',
   IN_PROGRESS: 'in_progress',
   SCHEDULED: 'scheduled',

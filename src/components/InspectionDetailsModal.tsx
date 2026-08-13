@@ -25,7 +25,7 @@ export default function InspectionDetailsModal({
   onOpenPropertyDashboard,
   onTriggerToast
 }: InspectionDetailsModalProps) {
-  const [status, setStatus] = useState<'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED'>(inspection.status);
+  const [status, setStatus] = useState<'NEW' | 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED'>(inspection.status);
   const [score, setScore] = useState<number>(inspection.score || 90);
   const [findings, setFindings] = useState<string>(inspection.findings || '');
 
@@ -59,7 +59,9 @@ export default function InspectionDetailsModal({
   useEffect(() => {
     if (isConditionReport || rooms.length === 0) return;
     const completedCount = rooms.filter(r => r.completed).length;
-    const derived = completedCount === 0 ? 'SCHEDULED' : completedCount === rooms.length ? 'COMPLETED' : 'IN_PROGRESS';
+    const derived = completedCount === 0
+      ? (status === 'NEW' ? 'NEW' : 'SCHEDULED')
+      : completedCount === rooms.length ? 'COMPLETED' : 'IN_PROGRESS';
     setStatus(prev => (prev === derived ? prev : derived));
   }, [rooms, isConditionReport]);
 
@@ -698,6 +700,8 @@ export default function InspectionDetailsModal({
                 ? 'bg-emerald-100 text-emerald-700' 
                 : status === 'IN_PROGRESS' 
                 ? 'bg-blue-100 text-blue-700' 
+                : status === 'NEW'
+                ? 'bg-violet-100 text-violet-700'
                 : 'bg-slate-100 text-slate-600'
             }`}>
               {status.replace('_', ' ')}
@@ -761,6 +765,7 @@ export default function InspectionDetailsModal({
                     : 'bg-slate-50 border-slate-200 text-slate-800'
                 }`}
               >
+                <option value="NEW">New</option>
                 <option value="SCHEDULED">Scheduled</option>
                 <option value="IN_PROGRESS">In-Progress</option>
                 <option value="COMPLETED">Completed & Verified</option>

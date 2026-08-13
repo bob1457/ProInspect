@@ -48,7 +48,7 @@ export default function InspectionSummaryWidget({ inspections }: InspectionSumma
   const filteredInspections = inspections.filter(item => {
     if (filterType === 'all') return true;
     if (filterType === 'COMPLETED') return item.status === 'COMPLETED';
-    if (filterType === 'PENDING') return item.status === 'IN_PROGRESS' || item.status === 'SCHEDULED';
+    if (filterType === 'PENDING') return item.status === 'NEW' || item.status === 'IN_PROGRESS' || item.status === 'SCHEDULED';
     return true;
   });
 

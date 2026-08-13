@@ -242,7 +242,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
     
     // Count by status
     const completedCount = inspections.filter(item => item.date === matchStr && item.status === 'COMPLETED').length;
-    const pendingCount = inspections.filter(item => item.date === matchStr && (item.status === 'IN_PROGRESS' || item.status === 'SCHEDULED')).length;
+    const pendingCount = inspections.filter(item => item.date === matchStr && (item.status === 'NEW' || item.status === 'IN_PROGRESS' || item.status === 'SCHEDULED')).length;
     
     return {
       name: label,
@@ -301,6 +301,60 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
       setReopenInspectionModalId(id);
       setSelectedPropertyForDashboard(merged);
     }
+  };
+
+  // Start (create) a brand-new inspection for a property that has none yet.
+  // Used by the Property Dashboard "Start New Inspection" action when the
+  // sidebar is locked. The created inspection is persisted to the backend and
+  // the dashboard is re-selected with it so the sidebar unlocks.
+  const handleStartNewInspectionFromProperty = (id: string) => {
+    const existing = selectedPropertyForDashboard
+      ? inspections.find(i => i.propertyName === selectedPropertyForDashboard.propertyName)
+      : undefined;
+    if (existing && (existing.status === 'NEW' || existing.status === 'IN_PROGRESS' || existing.status === 'SCHEDULED')) {
+      setSelectedPropertyForDashboard(existing);
+      return;
+    }
+
+    const source = selectedPropertyForDashboard;
+    if (!source) return;
+
+    const formattedDate = new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
+    const newInsp: InspectionItem = {
+      id: `insp-${Date.now()}`,
+      propertyId: source.propertyId,
+      propertyName: source.propertyName,
+      address: source.address,
+      date: formattedDate,
+      inspectorName: profile.fullName,
+      status: 'NEW',
+      type: 'Property Inspection',
+      clientName: source.clientName || 'Unassigned Client',
+      subtasks: getStandardSubtasks('Property Inspection'),
+      rooms: getStandardRooms(),
+      progressNotes: '',
+      isOfflineDraft: !effectiveOnline
+    };
+
+    setInspections(prev => [newInsp, ...prev]);
+    setSelectedPropertyForDashboard(newInsp);
+
+    if (!effectiveOnline) {
+      setToastMessage('New inspection started and saved to your device.');
+      return;
+    }
+    createInspectionOnServer(newInsp)
+      .then(({ id: serverId, propertyId }) => {
+        const synced: InspectionItem = { ...newInsp, id: serverId, propertyId, isOfflineDraft: false };
+        setInspections(prev => prev.map(item =>
+          item.id === newInsp.id ? synced : item
+        ));
+        setSelectedPropertyForDashboard(synced);
+        setToastMessage('New inspection created and synced — room audits unlocked.');
+      })
+      .catch(() => {
+        setToastMessage('New inspection started locally; server sync failed.');
+      });
   };
 
   // Expanded checklists state for inline view
@@ -992,7 +1046,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
       address: newInspAddress,
       date: formattedDate,
       inspectorName: profile.fullName,
-      status: 'SCHEDULED',
+      status: 'NEW',
       type: newInspType,
       clientName: newInspClientName.trim() || 'Unassigned Client',
       ...(isConditionReport
@@ -1161,7 +1215,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
 
   const propertyFilteredInspections = getPropertyFilteredInspections();
 
-  const pendingInspectionsCount = propertyFilteredInspections.filter(i => i.status === 'IN_PROGRESS' || i.status === 'SCHEDULED').length;
+  const pendingInspectionsCount = propertyFilteredInspections.filter(i => i.status === 'NEW' || i.status === 'IN_PROGRESS' || i.status === 'SCHEDULED').length;
   
   const completedThisWeekCount = propertyFilteredInspections.filter(i => {
     if (i.status !== 'COMPLETED') return false;
@@ -1178,11 +1232,24 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
 
   const activeAlertsCount = logs.filter(l => l.status === 'Flagged').length;
 
+  // Whether the opened Property Dashboard has an editable (new / in-progress /
+  // scheduled) inspection. Synthetic property cards (no real inspection yet)
+  // or completed inspections are not "active" for editing — the sidebar stays
+  // grayed out until a new inspection is started.
+  const activePropertyDashboardInspection = selectedPropertyForDashboard
+    ? inspections.find(i => i.propertyName === selectedPropertyForDashboard.propertyName)
+    : undefined;
+  const isInspectionActive = !!activePropertyDashboardInspection &&
+    (activePropertyDashboardInspection.status === 'NEW' ||
+      activePropertyDashboardInspection.status === 'IN_PROGRESS' ||
+      activePropertyDashboardInspection.status === 'SCHEDULED');
+
   if (selectedPropertyForDashboard) {
     return (
       <PropertyDashboardView 
         property={selectedPropertyForDashboard}
         profile={profile}
+        isInspectionActive={isInspectionActive}
         onBack={() => {
           setSelectedPropertyForDashboard(null);
           if (reopenInspectionModalId) {
@@ -1192,6 +1259,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
           }
         }}
         onSaveInspection={handleSaveInspectionDetails}
+        onStartNewInspection={handleStartNewInspectionFromProperty}
         onTriggerToast={(msg) => setToastMessage(msg)}
       />
     );
@@ -1904,6 +1972,10 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                                 <span className={`text-[8px] font-extrabold px-2 py-0.5 rounded-full ${
                                   item.status === 'IN_PROGRESS' 
                                     ? 'bg-amber-100 text-amber-800' 
+                                    : item.status === 'COMPLETED'
+                                    ? 'bg-green-100 text-green-700'
+                                    : item.status === 'NEW'
+                                    ? 'bg-violet-100 text-violet-700'
                                     : 'bg-indigo-100 text-[#00288e]'
                                 }`}>
                                   {item.status}
@@ -2747,6 +2819,8 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                             ? 'bg-green-100 text-green-700' 
                             : item.status === 'IN_PROGRESS' 
                             ? 'bg-blue-100 text-blue-700' 
+                            : item.status === 'NEW'
+                            ? 'bg-violet-100 text-violet-700'
                             : 'bg-slate-100 text-slate-600'
                         }`}>
                           {item.conditionReport?.phase === 'MOVE_OUT' ? 'Awaiting Move-Out' : item.status.replace('_', ' ')}
@@ -2978,6 +3052,10 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                                 <span className={`text-[8px] font-extrabold px-2 py-0.5 rounded-full ${
                                   item.status === 'IN_PROGRESS' 
                                     ? 'bg-amber-100 text-amber-800' 
+                                    : item.status === 'COMPLETED'
+                                    ? 'bg-green-100 text-green-700'
+                                    : item.status === 'NEW'
+                                    ? 'bg-violet-100 text-violet-700'
                                     : 'bg-indigo-100 text-[#00288e]'
                                 }`}>
                                   {item.status}
@@ -3278,7 +3356,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
               </div>
               <div>
                 <p className="text-2xl font-extrabold text-slate-950">
-                  {inspections.filter(i => i.status === 'SCHEDULED' || i.status === 'IN_PROGRESS').length}
+                  {inspections.filter(i => i.status === 'NEW' || i.status === 'SCHEDULED' || i.status === 'IN_PROGRESS').length}
                 </p>
                 <p className="text-xs text-slate-500 font-bold uppercase tracking-wider mt-1">Pending Syncs</p>
               </div>

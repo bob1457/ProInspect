@@ -158,7 +158,7 @@ export interface InspectionItem {
   address: string;
   date: string;
   inspectorName: string;
-  status: 'COMPLETED' | 'IN_PROGRESS' | 'SCHEDULED';
+  status: 'COMPLETED' | 'IN_PROGRESS' | 'SCHEDULED' | 'NEW';
   score?: number;
   type: string;
   clientName?: string;

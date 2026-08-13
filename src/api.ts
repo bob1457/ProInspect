@@ -207,7 +207,7 @@ export interface ApiAttachments {
 }
 
 export type ApiInspectionType = 'move_in' | 'move_out';
-export type ApiInspectionStatus = 'draft' | 'scheduled' | 'in_progress' | 'completed' | 'signed' | 'archived';
+export type ApiInspectionStatus = 'new' | 'draft' | 'scheduled' | 'in_progress' | 'completed' | 'signed' | 'archived';
 
 export interface ApiInspection {
   id: string;

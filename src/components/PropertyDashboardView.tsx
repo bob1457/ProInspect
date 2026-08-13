@@ -3,7 +3,7 @@ import {
   Building, Check, CheckCircle2, AlertTriangle, ArrowRight, Search, 
   Filter, Download, RefreshCw, FileText, MapPin, User, Home, Utensils, 
   Bath, Tv, Cloud, Sliders, X, ChevronRight, ChevronLeft, Sparkles, Mic, MicOff, Send, Save, ClipboardList, LogOut,
-  PenTool, Trash2, Camera, Upload, Image, Eye
+  PenTool, Trash2, Camera, Upload, Image, Eye, Plus
 } from 'lucide-react';
 import { InspectionItem, PersonalInfo, ActivityLogItem, ConditionCode, ConditionReport, ConditionReportRoom } from '../types';
 import { RTB27_ROOM_TEMPLATE, getConditionReportRooms, createRoomInstance } from '../data';
@@ -14,8 +14,10 @@ import * as api from '../api';
 interface PropertyDashboardViewProps {
   property: InspectionItem;
   profile: PersonalInfo;
+  isInspectionActive?: boolean;
   onBack: () => void;
   onSaveInspection: (id: string, updatedFields: Partial<InspectionItem>) => void;
+  onStartNewInspection: (id: string) => void;
   onTriggerToast: (message: string) => void;
 }
 
@@ -44,8 +46,10 @@ const getRoomIcon = (categoryName: string) => {
 export default function PropertyDashboardView({
   property,
   profile,
+  isInspectionActive = false,
   onBack,
   onSaveInspection,
+  onStartNewInspection,
   onTriggerToast
 }: PropertyDashboardViewProps) {
   const [propertyTab, setPropertyTab] = useState<'dashboard' | 'room' | 'summary'>('dashboard');
@@ -61,12 +65,24 @@ export default function PropertyDashboardView({
   // audit (which stores its room/item checklist under `roomConditions` instead so
   // it never trips the modal's `!!conditionReport` Move-In/Move-Out UI elsewhere).
   const isConditionReportMode = !!property.conditionReport;
-  const isReadOnly = isConditionReportMode && property.conditionReport!.phase === 'DONE';
+  const isCompletedReview = property.status === 'COMPLETED';
+  const isReadOnly = isCompletedReview || (isConditionReportMode && property.conditionReport!.phase === 'DONE');
   const activePhase: 'moveIn' | 'moveOut' =
     isConditionReportMode
       ? property.conditionReport!.phase === 'MOVE_IN' ? 'moveIn' : 'moveOut'
       : 'moveIn';
   const completedKey = activePhase === 'moveIn' ? 'moveInCompleted' : 'moveOutCompleted';
+
+  // The sidebar room audits are only editable while an inspection is active
+  // (new / in-progress / scheduled). Completed inspections are review-only.
+  // Navigation to a room/summary is allowed whenever an inspection exists
+  // (active or completed); the "no inspection yet" state stays grayed out.
+  const sidebarEnabled = isInspectionActive || isCompletedReview;
+  const canAudit = isInspectionActive && !isReadOnly;
+
+  const handleStartNewInspection = () => {
+    onStartNewInspection(property.id);
+  };
 
   // The 13 RTB-27 categories (J. Entry ... V. Storage), each of which can have
   // 1..N room instances (e.g. a second "Bedroom").
@@ -582,32 +598,38 @@ export default function PropertyDashboardView({
                 return (
                   <button
                     key={category.id}
-                    onClick={() => { setActiveCategoryId(category.id); setPropertyTab('room'); }}
+                    onClick={() => { if (!sidebarEnabled) { onTriggerToast("Start a new inspection to begin auditing this area."); return; } setActiveCategoryId(category.id); setPropertyTab('room'); }}
+                    disabled={!sidebarEnabled}
                     title={`${category.id}. ${category.name}${instanceCount > 1 ? ` (${instanceCount})` : ''}`}
                     className={`w-full text-center py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center relative ${
-                      propertyTab === 'room' && activeCategoryId === category.id
+                      !sidebarEnabled
+                        ? 'text-indigo-500/50 cursor-not-allowed'
+                        : propertyTab === 'room' && activeCategoryId === category.id
                         ? 'bg-indigo-600/50 text-white shadow-md' 
                         : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
                     }`}
                   >
                     <div className="relative">
-                      <Icon className="w-5 h-5 text-indigo-300" />
-                      <span className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border-2 border-[#001c66] ${getCategoryStatusDot(category.id)}`} />
+                      <Icon className={`w-5 h-5 ${sidebarEnabled ? 'text-indigo-300' : 'text-indigo-500/40'}`} />
+                      <span className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border-2 border-[#001c66] ${sidebarEnabled ? getCategoryStatusDot(category.id) : 'bg-slate-500/40'}`} />
                     </div>
                   </button>
                 );
               })}
 
               <button
-                onClick={() => setPropertyTab('summary')}
+                onClick={() => { if (!sidebarEnabled) { onTriggerToast("Start a new inspection to view the report summary."); return; } setPropertyTab('summary'); }}
+                disabled={!sidebarEnabled}
                 title="Report Summary"
                 className={`w-full text-center py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center relative ${
-                  propertyTab === 'summary' 
+                  !sidebarEnabled
+                    ? 'text-indigo-500/50 cursor-not-allowed'
+                    : propertyTab === 'summary' 
                     ? 'bg-indigo-600/50 text-white shadow-md' 
                     : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
                 }`}
               >
-                <FileText className="w-5 h-5 text-indigo-300" />
+                <FileText className={`w-5 h-5 ${sidebarEnabled ? 'text-indigo-300' : 'text-indigo-500/40'}`} />
               </button>
             </>
           ) : (
@@ -634,18 +656,21 @@ export default function PropertyDashboardView({
                 return (
                   <button
                     key={category.id}
-                    onClick={() => { setActiveCategoryId(category.id); setPropertyTab('room'); }}
+                    onClick={() => { if (!sidebarEnabled) { onTriggerToast("Start a new inspection to begin auditing this area."); return; } setActiveCategoryId(category.id); setPropertyTab('room'); }}
+                    disabled={!sidebarEnabled}
                     className={`w-full text-left px-4 py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-between ${
-                      propertyTab === 'room' && activeCategoryId === category.id
+                      !sidebarEnabled
+                        ? 'text-indigo-500/50 cursor-not-allowed'
+                        : propertyTab === 'room' && activeCategoryId === category.id
                         ? 'bg-indigo-600/50 text-white border-l-4 border-white shadow-md' 
                         : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      <Icon className="w-4 h-4 text-indigo-300" />
+                      <Icon className={`w-4 h-4 ${sidebarEnabled ? 'text-indigo-300' : 'text-indigo-500/40'}`} />
                       <span>{category.id}. {category.name}{instanceCount > 1 ? ` (${instanceCount})` : ''}</span>
                     </div>
-                    {getCategoryStatusBadge(category.id)}
+                    {sidebarEnabled && getCategoryStatusBadge(category.id)}
                   </button>
                 );
               })}
@@ -655,14 +680,17 @@ export default function PropertyDashboardView({
               </div>
 
               <button
-                onClick={() => setPropertyTab('summary')}
+                onClick={() => { if (!sidebarEnabled) { onTriggerToast("Start a new inspection to view the report summary."); return; } setPropertyTab('summary'); }}
+                disabled={!sidebarEnabled}
                 className={`w-full text-left px-4 py-3 rounded-xl text-xs font-bold transition-all flex items-center gap-3 ${
-                  propertyTab === 'summary' 
+                  !sidebarEnabled
+                    ? 'text-indigo-500/50 cursor-not-allowed'
+                    : propertyTab === 'summary' 
                     ? 'bg-indigo-600/50 text-white border-l-4 border-white shadow-md' 
                     : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
                 }`}
               >
-                <FileText className="w-4 h-4 text-indigo-300" />
+                <FileText className={`w-4 h-4 ${sidebarEnabled ? 'text-indigo-300' : 'text-indigo-500/40'}`} />
                 <span>Report Summary</span>
               </button>
             </>
@@ -673,16 +701,18 @@ export default function PropertyDashboardView({
         <div className="p-4 border-t border-indigo-900 bg-[#001347]">
           {isSidebarCollapsed ? (
             <button
-              onClick={() => setPropertyTab('summary')}
+              onClick={() => { if (!sidebarEnabled) { onTriggerToast("Start a new inspection to submit a report."); return; } setPropertyTab('summary'); }}
+              disabled={!sidebarEnabled}
               title="Submit Report"
-              className="w-11 h-11 bg-white hover:bg-indigo-50 text-[#00288e] rounded-xl transition-all shadow-lg hover:shadow-white/10 active:scale-[0.98] cursor-pointer flex items-center justify-center mx-auto"
+              className={`w-11 h-11 bg-white hover:bg-indigo-50 text-[#00288e] rounded-xl transition-all shadow-lg hover:shadow-white/10 active:scale-[0.98] cursor-pointer flex items-center justify-center mx-auto ${!sidebarEnabled ? 'opacity-30 cursor-not-allowed' : ''}`}
             >
               <CheckCircle2 className="w-5 h-5 shrink-0" />
             </button>
           ) : (
             <button
-              onClick={() => setPropertyTab('summary')}
-              className="w-full h-11 bg-white hover:bg-indigo-50 text-[#00288e] text-xs font-extrabold rounded-xl transition-all shadow-lg hover:shadow-white/10 active:scale-[0.98] cursor-pointer flex items-center justify-center gap-1.5"
+              onClick={() => { if (!sidebarEnabled) { onTriggerToast("Start a new inspection to submit a report."); return; } setPropertyTab('summary'); }}
+              disabled={!sidebarEnabled}
+              className={`w-full h-11 bg-white hover:bg-indigo-50 text-[#00288e] text-xs font-extrabold rounded-xl transition-all shadow-lg hover:shadow-white/10 active:scale-[0.98] cursor-pointer flex items-center justify-center gap-1.5 ${!sidebarEnabled ? 'opacity-30 cursor-not-allowed' : ''}`}
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>Submit Report</span>
@@ -745,7 +775,28 @@ export default function PropertyDashboardView({
         {/* CONDITION-BASED SUB-VIEWS */}
         {propertyTab === 'dashboard' && (
           <div className="space-y-8 animate-fade-in">
-            
+
+            {!sidebarEnabled && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 flex items-center gap-4">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center shrink-0">
+                  <ClipboardList className="w-5 h-5 text-amber-600" />
+                </div>
+                <div className="flex-1">
+                  <h4 className="text-sm font-black text-amber-900 uppercase tracking-wide">No inspection started for this property</h4>
+                  <p className="text-xs text-amber-700 font-semibold mt-0.5">
+                    Start a new inspection below to unlock the room-by-room audits. The sidebar stays grayed out until then.
+                  </p>
+                </div>
+                <button
+                  onClick={handleStartNewInspection}
+                  className="px-4 h-10 bg-[#1e3a8a] hover:bg-indigo-950 text-white text-xs font-extrabold rounded-xl transition-all shadow-sm cursor-pointer flex items-center gap-2 shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Start New Inspection</span>
+                </button>
+              </div>
+            )}
+
             {/* ROW 1: Active Inspection Info & Quick Actions Column */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
               
@@ -764,8 +815,10 @@ export default function PropertyDashboardView({
                       <Building className="w-14 h-14 text-indigo-200" />
                     </div>
                   )}
-                  <span className="absolute top-4 left-4 text-[10px] font-black tracking-wider text-white bg-blue-600 px-3 py-1.5 rounded-lg uppercase shadow-md">
-                    {property.status === 'COMPLETED' ? 'Completed' : 'In Progress'}
+                  <span className={`absolute top-4 left-4 text-[10px] font-black tracking-wider text-white px-3 py-1.5 rounded-lg uppercase shadow-md ${
+                    !sidebarEnabled ? 'bg-slate-400' : property.status === 'COMPLETED' ? 'bg-emerald-600' : 'bg-blue-600'
+                  }`}>
+                    {!sidebarEnabled ? 'Not Started' : property.status === 'COMPLETED' ? 'Completed' : 'In Progress'}
                   </span>
                 </div>
 
@@ -888,6 +941,7 @@ export default function PropertyDashboardView({
 
                 <button
                   onClick={() => {
+                    if (!isInspectionActive) { handleStartNewInspection(); return; }
                     setPropertyTab('room');
                     onTriggerToast("🚀 Switched focus to room audit checklists!");
                   }}
@@ -897,8 +951,8 @@ export default function PropertyDashboardView({
                     <CheckCircle2 className="w-5 h-5 text-indigo-200" />
                   </div>
                   <div>
-                    <h4 className="text-xs font-black tracking-wide uppercase">Start New Inspection</h4>
-                    <p className="text-[10px] text-indigo-200/90 font-semibold mt-0.5">Select room and checklist type</p>
+                    <h4 className="text-xs font-black tracking-wide uppercase">{isInspectionActive ? 'Continue Inspection' : 'Start New Inspection'}</h4>
+                    <p className="text-[10px] text-indigo-200/90 font-semibold mt-0.5">{isInspectionActive ? 'Select room and checklist type' : 'Begin a new on-site audit for this property'}</p>
                   </div>
                 </button>
 
