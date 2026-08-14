@@ -33,7 +33,7 @@ const UI_STATUS: Record<string, InspectionItem['status']> = {
   scheduled: 'SCHEDULED',
   in_progress: 'IN_PROGRESS',
   completed: 'COMPLETED',
-  signed: 'COMPLETED',
+  signed: 'SIGNED',
   archived: 'COMPLETED',
 };
 
@@ -42,6 +42,7 @@ const API_STATUS: Record<InspectionItem['status'], api.ApiInspectionStatus> = {
   COMPLETED: 'completed',
   IN_PROGRESS: 'in_progress',
   SCHEDULED: 'scheduled',
+  SIGNED: 'signed',
 };
 
 function mapStatusToUi(status: string): InspectionItem['status'] {
@@ -124,8 +125,8 @@ function mapRooms(insp: api.ApiInspection): ConditionReport['rooms'] {
     id: r.room_id,
     categoryId: r.room_id,
     name: r.name,
-    moveInCompleted: r.items.some(it => it.move_in.code || it.move_in.comment),
-    moveOutCompleted: r.items.some(it => it.move_out.code || it.move_out.comment),
+    moveInCompleted: r.move_in_completed ?? r.items.some(it => it.move_in.code || it.move_in.comment),
+    moveOutCompleted: r.move_out_completed ?? r.items.some(it => it.move_out.code || it.move_out.comment),
     items: r.items.map(it => ({
       label: it.label,
       moveIn: { comment: it.move_in.comment, code: mapConditionCode(it.move_in.code), photos: it.move_in.photos || [] },
@@ -140,8 +141,19 @@ export function apiInspectionToItem(insp: api.ApiInspection, refs: ReferenceMaps
   const landlord = insp.landlord_id ? refs.landlords.get(insp.landlord_id) : undefined;
 
   const isMoveOut = insp.inspection_type === 'move_out';
+  // The backend `phase` field is authoritative for shared reports; fall back to
+  // the legacy status/type derivation only for documents created before phase
+  // existed (where the backend default also yields move_in, so a completed doc
+  // with no stored phase still resolves to DONE below).
+  const backendPhase: api.ApiInspectionPhase = insp.phase || (isMoveOut ? 'move_out' : 'move_in');
   const phase: ConditionReportPhase =
-    insp.status === 'completed' || insp.status === 'signed' ? 'DONE' : isMoveOut ? 'MOVE_OUT' : 'MOVE_IN';
+    backendPhase === 'done'
+      ? 'DONE'
+      : backendPhase === 'move_out'
+      ? 'MOVE_OUT'
+      : insp.status === 'completed' || insp.status === 'signed'
+      ? 'DONE'
+      : 'MOVE_IN';
   const rooms = mapRooms(insp);
 
   const report: ConditionReport = {
@@ -161,8 +173,8 @@ export function apiInspectionToItem(insp: api.ApiInspection, refs: ReferenceMaps
       tenantAgentMoveOut: insp.participants?.tenant_agent_move_out || undefined,
     },
     rooms,
-    moveInNotes: '',
-    moveOutNotes: '',
+    moveInNotes: insp.move_in_notes || '',
+    moveOutNotes: insp.move_out_notes || '',
     keysAndControls: (insp.keys_and_controls || []).map(k => ({ type: k.type, issuedStart: k.issued_start, returnedEnd: k.returned_end })),
     repairsStartOfTenancy: (insp.repairs_start_of_tenancy || []).map(r => ({ description: r.description, completed: r.completed })),
     damageEndOfTenancy: (insp.damage_end_of_tenancy || []).map(d => ({ description: d.description, estimatedCost: d.estimated_cost, photos: d.photos || [] })),
@@ -230,6 +242,7 @@ export function itemToApiPayload(item: InspectionItem): api.ApiInspectionCreateP
     lease_id: item.leaseId ?? null,
     inspection_type: isMoveOut ? 'move_out' : 'move_in',
     status: mapStatusToApi(item.status),
+    phase: cr?.phase === 'DONE' ? 'done' : cr?.phase === 'MOVE_OUT' ? 'move_out' : 'move_in',
   };
 
   payload.dates = cr?.dates
@@ -246,10 +259,14 @@ export function itemToApiPayload(item: InspectionItem): api.ApiInspectionCreateP
       tenant_agent_move_in: cr.participants?.tenantAgentMoveIn ?? '',
       tenant_agent_move_out: cr.participants?.tenantAgentMoveOut ?? '',
     };
+    payload.move_in_notes = cr.moveInNotes || '';
+    payload.move_out_notes = cr.moveOutNotes || '';
     if (cr.rooms.length) {
       payload.rooms = cr.rooms.map(r => ({
         room_id: r.categoryId,
         name: r.name,
+        move_in_completed: r.moveInCompleted,
+        move_out_completed: r.moveOutCompleted,
         items: r.items.map(it => ({
           label: it.label,
           move_in: { comment: it.moveIn.comment, code: reverseConditionCode(it.moveIn.code) ?? null, photos: it.moveIn.photos || [] },

@@ -149,6 +149,8 @@ export interface ApiRoom {
   room_id: string;
   name: string;
   items: ApiRoomItem[];
+  move_in_completed: boolean;
+  move_out_completed: boolean;
 }
 
 export interface ApiKeyControl {
@@ -208,6 +210,7 @@ export interface ApiAttachments {
 
 export type ApiInspectionType = 'move_in' | 'move_out';
 export type ApiInspectionStatus = 'new' | 'draft' | 'scheduled' | 'in_progress' | 'completed' | 'signed' | 'archived';
+export type ApiInspectionPhase = 'move_in' | 'move_out' | 'done';
 
 export interface ApiInspection {
   id: string;
@@ -217,8 +220,11 @@ export interface ApiInspection {
   lease_id?: string | null;
   inspection_type: ApiInspectionType;
   status: ApiInspectionStatus;
+  phase: ApiInspectionPhase;
   dates: ApiDates;
   participants: ApiParticipants;
+  move_in_notes: string;
+  move_out_notes: string;
   rooms: ApiRoom[];
   keys_and_controls: ApiKeyControl[];
   repairs_start_of_tenancy: ApiRepairItem[];
@@ -283,8 +289,11 @@ export interface ApiInspectionCreatePayload {
   lease_id?: string | null;
   inspection_type: ApiInspectionType;
   status: ApiInspectionStatus;
+  phase?: ApiInspectionPhase;
   dates?: ApiDates;
   participants?: ApiParticipants;
+  move_in_notes?: string;
+  move_out_notes?: string;
   rooms?: ApiRoom[];
   keys_and_controls?: ApiKeyControl[];
   repairs_start_of_tenancy?: ApiRepairItem[];
@@ -294,6 +303,20 @@ export interface ApiInspectionCreatePayload {
   forwarding_address?: ApiAddress;
   landlord_end_of_tenancy_address?: ApiAddress;
   attachments?: ApiAttachments;
+}
+
+export type ReportEmailScope = 'MOVE_IN' | 'FULL';
+
+export interface EmailReportPayload {
+  recipients: string[];
+  scope: ReportEmailScope;
+}
+
+export function emailReport(id: string, payload: EmailReportPayload): Promise<{ message: string }> {
+  return request<{ message: string }>(`/api/v1/proinspect/inspections/${id}/email`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 export function listInspections(): Promise<ApiInspection[]> {
