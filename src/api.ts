@@ -218,6 +218,18 @@ export interface ApiInspection {
   tenant_id?: string | null;
   landlord_id?: string | null;
   lease_id?: string | null;
+  context?: {
+    property: {
+      property_id: string;
+      address: string;
+    };
+    tenants: Array<{ legal_name: string }>;
+    landlords: Array<{ legal_name: string }>;
+  } | null;
+  schedule?: {
+    scheduled_for?: string | null;
+    scheduled_time?: string | null;
+  } | null;
   inspection_type: ApiInspectionType;
   status: ApiInspectionStatus;
   phase: ApiInspectionPhase;
@@ -321,6 +333,10 @@ export function emailReport(id: string, payload: EmailReportPayload): Promise<{ 
 
 export function listInspections(): Promise<ApiInspection[]> {
   return request<ApiInspection[]>('/api/v1/proinspect/inspections');
+}
+
+export function listMyInspections(): Promise<ApiInspection[]> {
+  return request<ApiInspection[]>('/api/v1/proinspect/inspections/mine');
 }
 
 export function createInspection(payload: ApiInspectionCreatePayload): Promise<ApiInspection> {

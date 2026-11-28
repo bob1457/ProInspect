@@ -12,9 +12,11 @@ interface InspectionCalendarProps {
 }
 
 export default function InspectionCalendar({ inspections, onAddInspectionClick }: InspectionCalendarProps) {
-  // We'll default to June 2026 since the initial data is centered around June/July 2026
-  const [currentDate, setCurrentDate] = useState<Date>(new Date(2026, 5, 1)); // June 2026
-  const [selectedDate, setSelectedDate] = useState<Date | null>(new Date(2026, 5, 28)); // Select June 28, 2026 by default
+  const [currentDate, setCurrentDate] = useState<Date>(() => {
+    const today = new Date();
+    return new Date(today.getFullYear(), today.getMonth(), 1);
+  });
+  const [selectedDate, setSelectedDate] = useState<Date | null>(() => new Date());
 
   const currentYear = currentDate.getFullYear();
   const currentMonth = currentDate.getMonth();
@@ -74,9 +76,8 @@ export default function InspectionCalendar({ inspections, onAddInspectionClick }
   // Reset to today / default date
   const resetToCurrent = () => {
     const today = new Date();
-    // If our data is 2026, let's keep it in 2026 for a good demo, but support actual today
-    setCurrentDate(new Date(2026, 5, 1));
-    setSelectedDate(new Date(2026, 5, 28));
+    setCurrentDate(new Date(today.getFullYear(), today.getMonth(), 1));
+    setSelectedDate(today);
   };
 
   // Selected date inspections list
@@ -121,7 +122,7 @@ export default function InspectionCalendar({ inspections, onAddInspectionClick }
             onClick={resetToCurrent}
             className="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-[11px] font-bold text-slate-600 rounded-lg shadow-2xs transition-all cursor-pointer"
           >
-            Demo Month (Jun '26)
+            Today
           </button>
           <button 
             onClick={onAddInspectionClick}
@@ -223,7 +224,7 @@ export default function InspectionCalendar({ inspections, onAddInspectionClick }
                       let dotBg = 'bg-slate-400';
                       if (insp.status === 'COMPLETED') dotBg = 'bg-emerald-500';
                       else if (insp.status === 'IN_PROGRESS') dotBg = 'bg-blue-500';
-                      else if (insp.status === 'SCHEDULED') dotBg = 'bg-amber-500';
+                      else if (insp.status === 'SCHEDULED' || insp.status === 'NEW') dotBg = 'bg-amber-500';
 
                       return (
                         <span 
@@ -321,6 +322,12 @@ export default function InspectionCalendar({ inspections, onAddInspectionClick }
                           <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span>{job.inspectorName}</span>
                         </div>
+                        {job.scheduledTime && (
+                          <div className="flex items-center gap-1.5">
+                            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>{job.scheduledTime}</span>
+                          </div>
+                        )}
                       </div>
                     </motion.div>
                   ))

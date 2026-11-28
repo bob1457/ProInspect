@@ -180,22 +180,12 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
   const [selectedPropertyForDashboard, setSelectedPropertyForDashboard] = useState<InspectionItem | null>(null);
   const [reopenInspectionModalId, setReopenInspectionModalId] = useState<string | null>(null);
 
-  // Property filter for inspections page
-  const [selectedProperty, setSelectedProperty] = useState<string>('All Properties');
   // Condition-report quick filter: show only reports whose Move-In has been signed but
   // Move-Out has not (i.e. currently awaiting the move-out walkthrough).
   const [awaitingMoveOutOnly, setAwaitingMoveOutOnly] = useState<boolean>(false);
 
   // Sub-tab navigation for inspection page
   const [inspectionSubTab, setInspectionSubTab] = useState<'records' | 'schedule' | 'notes' | 'others'>('records');
-
-  // Helper: Extract unique property names from inspections
-  const getUniqueProperties = (): string[] => {
-    const uniqueProps = Array.from(
-      new Set<string>(inspections.map(insp => insp.propertyName))
-    );
-    return uniqueProps.sort();
-  };
 
   // Properties shown on the Properties tab: the server-managed portfolio first,
   // falling back to names derived from inspections when the API is unavailable.
@@ -480,13 +470,9 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
     }
   };
   
-  // Filtered inspections based on search query and selected property
+  // Filtered inspections based on search query and the move-out quick filter
   const filteredInspections = inspections
     .filter(item => {
-      // Filter by selected property
-      if (selectedProperty !== 'All Properties' && item.propertyName !== selectedProperty) {
-        return false;
-      }
       // Filter by "awaiting move-out" condition-report state
       if (awaitingMoveOutOnly && item.conditionReport?.phase !== 'MOVE_OUT') {
         return false;
@@ -1205,19 +1191,10 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
     }
   }, [activeTab]);
 
-  // Analytics for top summary card row - filtered by selected property
-  const getPropertyFilteredInspections = () => {
-    if (selectedProperty === 'All Properties') {
-      return inspections;
-    }
-    return inspections.filter(i => i.propertyName === selectedProperty);
-  };
-
-  const propertyFilteredInspections = getPropertyFilteredInspections();
-
-  const pendingInspectionsCount = propertyFilteredInspections.filter(i => i.status === 'NEW' || i.status === 'IN_PROGRESS' || i.status === 'SCHEDULED').length;
+  // Analytics for the full, party-scoped inspection list.
+  const pendingInspectionsCount = inspections.filter(i => i.status === 'NEW' || i.status === 'IN_PROGRESS' || i.status === 'SCHEDULED').length;
   
-  const completedThisWeekCount = propertyFilteredInspections.filter(i => {
+  const completedThisWeekCount = inspections.filter(i => {
     if (i.status !== 'COMPLETED') return false;
     try {
       const inspDate = new Date(i.date);
@@ -2560,56 +2537,22 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                     </div>
                   </div>
 
-                  {/* Property Filter Dropdown */}
                   <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm animate-fade-in">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                  <div className="flex-1">
-                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-2.5">
-                      📍 Filter by Property
-                    </label>
-                    <select
-                      value={selectedProperty}
-                      onChange={(e) => setSelectedProperty(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#dde1ff] focus:border-[#00288e] transition-all cursor-pointer hover:border-slate-300"
+                    {/* Quick filter: RTB-27 condition reports currently awaiting their Move-Out walkthrough */}
+                    <button
+                      type="button"
+                      disabled={awaitingMoveOutCount === 0 && !awaitingMoveOutOnly}
+                      onClick={() => setAwaitingMoveOutOnly(prev => !prev)}
+                      className={`w-full sm:w-auto flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                        awaitingMoveOutOnly
+                          ? 'bg-amber-100 border-amber-300 text-amber-800'
+                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                      }`}
                     >
-                      <option value="All Properties">All Properties</option>
-                      {getUniqueProperties().map(prop => (
-                        <option key={prop} value={prop}>
-                          {prop}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {selectedProperty !== 'All Properties' && (
-                    <div className="flex items-center gap-2 px-3 py-2 bg-blue-50 border border-blue-100 rounded-xl shrink-0">
-                      <span className="text-[10px] font-bold text-[#00288e] uppercase tracking-wider">
-                        Viewing: {selectedProperty}
-                      </span>
-                      <button
-                        onClick={() => setSelectedProperty('All Properties')}
-                        className="text-[#00288e] hover:text-[#1e40af] font-bold text-xs ml-1 underline transition-colors"
-                      >
-                        Clear
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Quick filter: RTB-27 condition reports currently awaiting their Move-Out walkthrough */}
-                <button
-                  type="button"
-                  disabled={awaitingMoveOutCount === 0 && !awaitingMoveOutOnly}
-                  onClick={() => setAwaitingMoveOutOnly(prev => !prev)}
-                  className={`mt-3.5 w-full sm:w-auto flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                    awaitingMoveOutOnly
-                      ? 'bg-amber-100 border-amber-300 text-amber-800'
-                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>Awaiting Move-Out ({awaitingMoveOutCount})</span>
-                  {awaitingMoveOutOnly && <span className="text-[10px] underline ml-1">Clear</span>}
-                </button>
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>Awaiting Move-Out ({awaitingMoveOutCount})</span>
+                      {awaitingMoveOutOnly && <span className="text-[10px] underline ml-1">Clear</span>}
+                    </button>
               </div>
 
               {/* Inspection Summary Analytics Widget */}

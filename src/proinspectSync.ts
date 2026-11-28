@@ -114,9 +114,10 @@ export async function fetchReferenceMaps(): Promise<ReferenceMaps> {
 
 function pickInspectionDate(insp: api.ApiInspection): string {
   const d = insp.dates;
+  const scheduledFor = insp.inspection_type === 'move_in' ? insp.schedule?.scheduled_for : undefined;
   const raw = insp.inspection_type === 'move_out'
     ? (d.move_out_inspection_date || d.move_out_date || d.move_in_inspection_date || d.possession_date)
-    : (d.move_in_inspection_date || d.possession_date || d.move_out_inspection_date || d.move_out_date);
+    : (scheduledFor || d.move_in_inspection_date || d.possession_date || d.move_out_inspection_date || d.move_out_date);
   return formatDate(raw);
 }
 
@@ -139,6 +140,9 @@ export function apiInspectionToItem(insp: api.ApiInspection, refs: ReferenceMaps
   const prop = insp.property_id ? refs.properties.get(insp.property_id) : undefined;
   const tenant = insp.tenant_id ? refs.tenants.get(insp.tenant_id) : undefined;
   const landlord = insp.landlord_id ? refs.landlords.get(insp.landlord_id) : undefined;
+  const contextProperty = insp.context?.property;
+  const tenantName = tenant?.full_name || insp.context?.tenants.map(party => party.legal_name).filter(Boolean).join(', ');
+  const landlordName = landlord?.full_name || insp.context?.landlords.map(party => party.legal_name).filter(Boolean).join(', ');
 
   const isMoveOut = insp.inspection_type === 'move_out';
   // The backend `phase` field is authoritative for shared reports; fall back to
@@ -158,9 +162,9 @@ export function apiInspectionToItem(insp: api.ApiInspection, refs: ReferenceMaps
 
   const report: ConditionReport = {
     phase,
-    landlordNames: landlord ? [landlord.full_name] : [],
+    landlordNames: landlordName ? [landlordName] : [],
     landlordAddress: mapAddressToFrontend(insp.landlord_end_of_tenancy_address),
-    tenantNames: tenant ? [tenant.full_name] : [],
+    tenantNames: tenantName ? [tenantName] : [],
     unitAddress: mapAddressToFrontend(insp.forwarding_address),
     dates: {
       possessionDate: insp.dates.possession_date || undefined,
@@ -203,13 +207,14 @@ export function apiInspectionToItem(insp: api.ApiInspection, refs: ReferenceMaps
 
   return {
     id: insp.id,
-    propertyName: prop?.name || 'Unassigned Property',
-    address: prop?.address || '',
+    propertyName: prop?.name || contextProperty?.address || 'Unassigned Property',
+    address: prop?.address || contextProperty?.address || '',
     date,
+    scheduledTime: isMoveOut ? undefined : insp.schedule?.scheduled_time || undefined,
     inspectorName,
     status: mapStatusToUi(insp.status),
     type: isMoveOut ? 'Move-Out Condition Report' : 'Move-In Condition Report',
-    clientName: landlord?.full_name || tenant?.full_name || undefined,
+    clientName: landlordName || tenantName || undefined,
     photos: (insp.attachments?.photos || []).map(p => p.url),
     rooms: rooms.length ? rooms.map(r => ({ id: r.id, name: r.name, completed: r.moveInCompleted || r.moveOutCompleted })) : getStandardRooms(),
     progressNotes: '',
@@ -225,7 +230,7 @@ export function apiInspectionToItem(insp: api.ApiInspection, refs: ReferenceMaps
 
 export async function loadInspections(inspectorName: string): Promise<InspectionItem[]> {
   const [inspections, refs] = await Promise.all([
-    api.listInspections(),
+    api.listMyInspections(),
     fetchReferenceMaps(),
   ]);
   return inspections.map(insp => apiInspectionToItem(insp, refs, inspectorName));
