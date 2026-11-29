@@ -16,7 +16,7 @@ interface PropertyDashboardViewProps {
   profile: PersonalInfo;
   isInspectionActive?: boolean;
   onBack: () => void;
-  onSaveInspection: (id: string, updatedFields: Partial<InspectionItem>) => void;
+  onSaveInspection: (id: string, updatedFields: Partial<InspectionItem>) => Promise<boolean>;
   onStartNewInspection: (id: string) => void;
   onTriggerToast: (message: string) => void;
 }
@@ -33,6 +33,8 @@ const CONDITION_CODE_OPTIONS: { code: ConditionCode; label: string }[] = [
   { code: 'DT', label: 'Dirty' },
   { code: 'ST', label: 'Stained' },
 ];
+
+const displayConditionCode = (code: ConditionCode) => code === 'V' ? '✓' : code;
 
 const getRoomIcon = (categoryName: string) => {
   const n = categoryName.toLowerCase();
@@ -52,8 +54,6 @@ export default function PropertyDashboardView({
   onStartNewInspection,
   onTriggerToast
 }: PropertyDashboardViewProps) {
-  const [propertyTab, setPropertyTab] = useState<'dashboard' | 'room' | 'summary'>('dashboard');
-  
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
     if (typeof window !== 'undefined') {
       return window.innerWidth >= 768 && window.innerWidth < 1024;
@@ -86,17 +86,22 @@ export default function PropertyDashboardView({
 
   // The 13 RTB-27 categories (J. Entry ... V. Storage), each of which can have
   // 1..N room instances (e.g. a second "Bedroom").
-  const [roomsState, setRoomsState] = useState<ConditionReportRoom[]>(
-    () => property.conditionReport?.rooms ?? property.roomConditions ?? getConditionReportRooms()
+  const initialRooms = property.conditionReport?.rooms ?? property.roomConditions ?? getConditionReportRooms();
+  const savedRoom = initialRooms.find(room => room.id === property.resumeRoomId);
+  const [propertyTab, setPropertyTab] = useState<'dashboard' | 'room' | 'summary'>(
+    savedRoom ? 'room' : 'dashboard'
   );
-  const [activeCategoryId, setActiveCategoryId] = useState<string>(RTB27_ROOM_TEMPLATE[0].id);
+  const [roomsState, setRoomsState] = useState<ConditionReportRoom[]>(initialRooms);
+  const [activeCategoryId, setActiveCategoryId] = useState<string>(
+    savedRoom?.categoryId ?? RTB27_ROOM_TEMPLATE[0].id
+  );
   const [activeInstanceId, setActiveInstanceId] = useState<{ [categoryId: string]: string }>(() => {
-    const initialRooms = property.conditionReport?.rooms ?? property.roomConditions ?? getConditionReportRooms();
     const map: { [categoryId: string]: string } = {};
     RTB27_ROOM_TEMPLATE.forEach(cat => {
       const first = initialRooms.find(room => room.categoryId === cat.id);
       if (first) map[cat.id] = first.id;
     });
+    if (savedRoom) map[savedRoom.categoryId] = savedRoom.id;
     return map;
   });
 
@@ -188,12 +193,15 @@ export default function PropertyDashboardView({
     setRoomsState(prev => prev.map(r => r.id === activeInstance.id ? { ...r, [completedKey]: !r[completedKey] } : r));
   };
 
-  const persistRoomsState = (rooms: ConditionReportRoom[] = roomsState) => {
-    onSaveInspection(
+  const persistRoomsState = (
+    rooms: ConditionReportRoom[] = roomsState,
+    resumeRoomId = activeInstance?.id
+  ): Promise<boolean> => {
+    return onSaveInspection(
       property.id,
       isConditionReportMode
-        ? { conditionReport: { ...property.conditionReport!, rooms } }
-        : { roomConditions: rooms }
+        ? { conditionReport: { ...property.conditionReport!, rooms }, resumeRoomId }
+        : { roomConditions: rooms, resumeRoomId }
     );
   };
 
@@ -209,8 +217,8 @@ export default function PropertyDashboardView({
   // Photo & Camera States for active room audit
   const [photos, setPhotos] = useState<string[]>(property.photos || []);
 
-  // Property-level facts (image + room counts) fetched from the backend so the
-  // dashboard reflects the freshest data instead of the card that launched it.
+  // Property facts are carried by the inspection as a fallback and refreshed
+  // from the property record when the dashboard has a property ID.
   const [propertyFacts, setPropertyFacts] = useState<{
     images: string[];
     bedrooms?: number;
@@ -226,29 +234,41 @@ export default function PropertyDashboardView({
   });
 
   useEffect(() => {
-    if (!property.propertyId) return;
     let cancelled = false;
-    api
-      .getProperty(property.propertyId)
-      .then((prop) => {
-        if (cancelled) return;
-        const images = (prop.images || []).filter(Boolean);
-        setPropertyFacts({
-          images,
-          bedrooms: prop.bedrooms ?? undefined,
-          bathrooms: prop.bathrooms ?? undefined,
-          kitchens: prop.kitchens ?? undefined,
-          description: prop.description ?? undefined,
+    const fallbackFacts = {
+      images: (property.images || []).filter(Boolean),
+      bedrooms: property.bedrooms,
+      bathrooms: property.bathrooms,
+      kitchens: property.kitchens,
+      description: property.description,
+    };
+    setPropertyFacts(fallbackFacts);
+
+    if (property.propertyId) {
+      api
+        .getProperty(property.propertyId)
+        .then((prop) => {
+          if (cancelled) return;
+          const images = (prop.images || []).filter(Boolean);
+          setPropertyFacts({
+            images: images.length ? images : fallbackFacts.images,
+            bedrooms: prop.bedrooms ?? fallbackFacts.bedrooms,
+            bathrooms: prop.bathrooms ?? fallbackFacts.bathrooms,
+            kitchens: prop.kitchens ?? fallbackFacts.kitchens,
+            description: prop.description ?? fallbackFacts.description,
+          });
+          setPhotos(prev => (prev.length > 0 ? prev : images));
+        })
+        .catch((error: unknown) => {
+          if (cancelled) return;
+          console.error('Unable to refresh property details:', error);
         });
-        setPhotos(prev => (prev.length > 0 ? prev : images));
-      })
-      .catch(() => {
-        // Backend unreachable — keep the data already passed from the card.
-      });
+    }
+
     return () => {
       cancelled = true;
     };
-  }, [property.propertyId]);
+  }, [property.id, property.propertyId]);
 
   const [cameraActive, setCameraActive] = useState(false);
   const [stream, setStream] = useState<MediaStream | null>(null);
@@ -477,17 +497,19 @@ export default function PropertyDashboardView({
     }
   };
 
-  const handleExitAudit = () => {
-    onSaveInspection(property.id, {
+  const handleExitAudit = async () => {
+    const saved = await onSaveInspection(property.id, {
       photos: photos,
       findings: findings,
+      resumeRoomId: activeInstance?.id,
       ...(isConditionReportMode ? { conditionReport: { ...property.conditionReport!, rooms: roomsState } } : { roomConditions: roomsState })
     });
-    onBack();
+    if (saved) onBack();
   };
 
-  const handleSaveAndContinue = () => {
-    persistRoomsState();
+  const handleSaveAndContinue = async () => {
+    const saved = await persistRoomsState();
+    if (!saved) return;
     const categories = RTB27_ROOM_TEMPLATE.map(cat => cat.id);
     const currentIndex = categories.indexOf(activeCategoryId);
     const nextCategoryId = categories[currentIndex + 1];
@@ -499,27 +521,33 @@ export default function PropertyDashboardView({
     onTriggerToast("💾 Progress saved. Advancing checklist...");
   };
 
-  const handleSubmitFinalReport = () => {
+  const handleSubmitFinalReport = async () => {
     if (isConditionReportMode && property.conditionReport!.phase !== 'DONE') {
       onTriggerToast('Complete and sign both the Move-In and Move-Out phases before submitting the final RTB-27 report.');
       return;
     }
-    onSaveInspection(property.id, {
+    const saved = await onSaveInspection(property.id, {
       status: 'COMPLETED',
       score: Math.max(70, Math.round(100 - (flaggedConditions.length * 8))),
       findings: findings,
       photos: photos,
+      resumeRoomId: activeInstance?.id,
       ...(isConditionReportMode ? { conditionReport: { ...property.conditionReport!, rooms: roomsState } } : { roomConditions: roomsState })
     });
+    if (!saved) return;
     onTriggerToast(`🎉 Inspection Report for "${property.propertyName}" has been finalized and submitted to State Records.`);
     setPropertyTab('dashboard');
   };
 
-  const handlePrintConditionReport = () => {
+  const handlePrintConditionReport = async () => {
     if (!property.conditionReport) return;
     const report: ConditionReport = { ...property.conditionReport, rooms: roomsState };
     const scope: RTB27ReportScope = report.phase === 'DONE' ? 'FULL' : 'MOVE_IN';
-    onSaveInspection(property.id, { conditionReport: report });
+    const saved = await onSaveInspection(property.id, {
+      conditionReport: report,
+      resumeRoomId: activeInstance?.id,
+    });
+    if (!saved) return;
     setPrintInspection({ ...property, conditionReport: report });
     setPrintScope(scope);
     onTriggerToast(`Preparing ${scope === 'FULL' ? 'full' : 'Move-In'} RTB-27 PDF. Choose “Save as PDF” in the print dialog.`);
@@ -1164,7 +1192,7 @@ export default function PropertyDashboardView({
               <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest mr-2">Legend</span>
               {CONDITION_CODE_OPTIONS.map(opt => (
                 <span key={opt.code} className="text-[10px] font-bold text-slate-600 bg-slate-50 border border-slate-200 px-2 py-1 rounded-md">
-                  {opt.code} = {opt.label}
+                  {displayConditionCode(opt.code)} = {opt.label}
                 </span>
               ))}
             </div>
@@ -1361,7 +1389,7 @@ export default function PropertyDashboardView({
                       >
                         <option value="">–</option>
                         {CONDITION_CODE_OPTIONS.map(opt => (
-                          <option key={opt.code} value={opt.code}>{opt.code}</option>
+                          <option key={opt.code} value={opt.code}>{displayConditionCode(opt.code)}</option>
                         ))}
                       </select>
 

@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { PersonalInfo, InspectionItem, Message, ActivityLogItem } from '../types';
 import { initialInspections, getStandardRooms, createEmptyConditionReport } from '../data';
 import * as api from '../api';
+import { persistInspectionCache } from '../inspectionCache';
 import {
   loadInspections,
   createInspectionOnServer,
@@ -241,11 +242,15 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
     };
   });
 
-  const handleSaveInspectionDetails = (id: string, updatedFields: Partial<InspectionItem>) => {
+  const handleSaveInspectionDetails = async (
+    id: string,
+    updatedFields: Partial<InspectionItem>
+  ): Promise<boolean> => {
     const existing = inspections.find(item => item.id === id);
     const finalItem = existing
       ? { ...existing, ...updatedFields, isOfflineDraft: !effectiveOnline ? true : existing.isOfflineDraft }
       : undefined;
+    if (!finalItem) return false;
 
     setInspections(prev => prev.map(item => {
       if (item.id === id) {
@@ -259,26 +264,34 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
     }));
     
     // Also log this in activity logs so it reflects in the feed!
-    if (finalItem) {
-      const isCompleted = updatedFields.status === 'COMPLETED';
-      const offlineSuffix = !effectiveOnline ? ' (Offline Saved)' : '';
-      const newLog: ActivityLogItem = {
-        id: `log-${Date.now()}`,
-        type: isCompleted ? 'inspection_completed' : 'profile_updated',
-        category: 'activity',
-        title: (isCompleted ? 'Inspection Verified & Completed' : 'Inspection Updated') + offlineSuffix,
-        description: `Inspection findings updated for "${finalItem.propertyName}".` + (!effectiveOnline ? ' Saved locally to offline device storage.' : ' Sync completed.'),
-        timestamp: 'Just now',
-        date: new Date().toISOString().split('T')[0],
-        isRead: false
-      };
-      setLogs(prev => [newLog, ...prev]);
-      if (!effectiveOnline) {
-        setToastMessage(`Inspection saved locally to your device's offline cache!`);
-      } else if (finalItem.propertyId && !finalItem.isOfflineDraft) {
-        updateInspectionOnServer(finalItem)
-          .catch(() => setToastMessage('Inspection updated locally; server sync failed.'));
-      }
+    const isCompleted = updatedFields.status === 'COMPLETED';
+    const offlineSuffix = !effectiveOnline ? ' (Offline Saved)' : '';
+    const newLog: ActivityLogItem = {
+      id: `log-${Date.now()}`,
+      type: isCompleted ? 'inspection_completed' : 'profile_updated',
+      category: 'activity',
+      title: (isCompleted ? 'Inspection Verified & Completed' : 'Inspection Updated') + offlineSuffix,
+      description: `Inspection findings updated for "${finalItem.propertyName}".` + (!effectiveOnline ? ' Saved locally to offline device storage.' : ''),
+      timestamp: 'Just now',
+      date: new Date().toISOString().split('T')[0],
+      isRead: false
+    };
+    setLogs(prev => [newLog, ...prev]);
+    if (!effectiveOnline || finalItem.isOfflineDraft) {
+      setToastMessage(`Inspection saved locally to your device's offline cache!`);
+      return true;
+    }
+    if (!finalItem.propertyId) {
+      setToastMessage('Inspection is not linked to a property and could not be saved to the server.');
+      return false;
+    }
+    try {
+      await updateInspectionOnServer(finalItem);
+      return true;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      setToastMessage(`Inspection could not be saved to the server: ${detail}`);
+      return false;
     }
   };
 
@@ -495,6 +508,8 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
   // Quick Action Speed-Dial States
   const [isQuickActionOpen, setIsQuickActionOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const hasWarnedAboutMediaCacheFallback = useRef(false);
+  const hasWarnedAboutCacheWriteFailure = useRef(false);
   const imageUploadInputRef = useRef<HTMLInputElement>(null);
 
   // Auto-clear toast after 4 seconds
@@ -643,8 +658,19 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
   // Sync to localStorage whenever inspections changes
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem('proinspect_inspections', JSON.stringify(inspections));
-      localStorage.setItem('proinspect_inspections_version', INSPECTIONS_CACHE_VERSION);
+      try {
+        const result = persistInspectionCache(window.localStorage, inspections, INSPECTIONS_CACHE_VERSION);
+        if (result === 'media-stripped' && !hasWarnedAboutMediaCacheFallback.current) {
+          hasWarnedAboutMediaCacheFallback.current = true;
+          setToastMessage('Browser storage is full. Inline photos, signatures, and audio are not available in the offline cache; sync inspections to the server to preserve them.');
+        }
+      } catch (error) {
+        console.error('Unable to cache inspections in browser storage:', error);
+        if (!hasWarnedAboutCacheWriteFailure.current) {
+          hasWarnedAboutCacheWriteFailure.current = true;
+          setToastMessage('Inspection changes could not be cached in this browser and may not survive a reload.');
+        }
+      }
     }
   }, [inspections]);
 

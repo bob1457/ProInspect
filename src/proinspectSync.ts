@@ -94,7 +94,7 @@ function mapAddressToApi(a: ConditionReportAddress): api.ApiAddress {
 }
 
 export interface ReferenceMaps {
-  properties: Map<string, { name: string; address: string }>;
+  properties: Map<string, api.ApiProperty>;
   tenants: Map<string, { full_name: string }>;
   landlords: Map<string, { full_name: string }>;
 }
@@ -105,8 +105,13 @@ export async function fetchReferenceMaps(): Promise<ReferenceMaps> {
     api.listTenants(),
     api.listLandlords(),
   ]);
+  const propertyMap = new Map<string, api.ApiProperty>();
+  for (const property of properties) {
+    propertyMap.set(property.id, property);
+    if (property.source_id) propertyMap.set(property.source_id, property);
+  }
   return {
-    properties: new Map(properties.map(p => [p.id, { name: p.name, address: p.address }])),
+    properties: propertyMap,
     tenants: new Map(tenants.map(t => [t.id, { full_name: t.full_name }])),
     landlords: new Map(landlords.map(l => [l.id, { full_name: l.full_name }])),
   };
@@ -124,7 +129,7 @@ function pickInspectionDate(insp: api.ApiInspection): string {
 function mapRooms(insp: api.ApiInspection): ConditionReport['rooms'] {
   return (insp.rooms || []).map(r => ({
     id: r.room_id,
-    categoryId: r.room_id,
+    categoryId: r.category_id || r.room_id,
     name: r.name,
     moveInCompleted: r.move_in_completed ?? r.items.some(it => it.move_in.code || it.move_in.comment),
     moveOutCompleted: r.move_out_completed ?? r.items.some(it => it.move_out.code || it.move_out.comment),
@@ -136,11 +141,35 @@ function mapRooms(insp: api.ApiInspection): ConditionReport['rooms'] {
   }));
 }
 
+function mapRoomsToApi(rooms: ConditionReport['rooms'], preserveInstanceIds: boolean): api.ApiRoom[] {
+  return rooms.map(room => ({
+    room_id: preserveInstanceIds ? room.id : room.categoryId,
+    category_id: room.categoryId,
+    name: room.name,
+    move_in_completed: room.moveInCompleted,
+    move_out_completed: room.moveOutCompleted,
+    items: room.items.map(item => ({
+      label: item.label,
+      move_in: {
+        comment: item.moveIn.comment,
+        code: reverseConditionCode(item.moveIn.code) ?? null,
+        photos: item.moveIn.photos || [],
+      },
+      move_out: {
+        comment: item.moveOut.comment,
+        code: reverseConditionCode(item.moveOut.code) ?? null,
+        photos: item.moveOut.photos || [],
+      },
+    })),
+  }));
+}
+
 export function apiInspectionToItem(insp: api.ApiInspection, refs: ReferenceMaps, inspectorName: string): InspectionItem {
-  const prop = insp.property_id ? refs.properties.get(insp.property_id) : undefined;
+  const contextProperty = insp.context?.property;
+  const propertyId = insp.property_id || contextProperty?.property_id || undefined;
+  const prop = propertyId ? refs.properties.get(propertyId) : undefined;
   const tenant = insp.tenant_id ? refs.tenants.get(insp.tenant_id) : undefined;
   const landlord = insp.landlord_id ? refs.landlords.get(insp.landlord_id) : undefined;
-  const contextProperty = insp.context?.property;
   const tenantName = tenant?.full_name || insp.context?.tenants.map(party => party.legal_name).filter(Boolean).join(', ');
   const landlordName = landlord?.full_name || insp.context?.landlords.map(party => party.legal_name).filter(Boolean).join(', ');
 
@@ -150,6 +179,7 @@ export function apiInspectionToItem(insp: api.ApiInspection, refs: ReferenceMaps
   // existed (where the backend default also yields move_in, so a completed doc
   // with no stored phase still resolves to DONE below).
   const backendPhase: api.ApiInspectionPhase = insp.phase || (isMoveOut ? 'move_out' : 'move_in');
+  const isConditionReport = insp.is_condition_report ?? true;
   const phase: ConditionReportPhase =
     backendPhase === 'done'
       ? 'DONE'
@@ -213,18 +243,30 @@ export function apiInspectionToItem(insp: api.ApiInspection, refs: ReferenceMaps
     scheduledTime: isMoveOut ? undefined : insp.schedule?.scheduled_time || undefined,
     inspectorName,
     status: mapStatusToUi(insp.status),
-    type: isMoveOut ? 'Move-Out Condition Report' : 'Move-In Condition Report',
     clientName: landlordName || tenantName || undefined,
     photos: (insp.attachments?.photos || []).map(p => p.url),
     rooms: rooms.length ? rooms.map(r => ({ id: r.id, name: r.name, completed: r.moveInCompleted || r.moveOutCompleted })) : getStandardRooms(),
     progressNotes: '',
-    conditionReport: report,
-    propertyId: insp.property_id || undefined,
+    conditionReport: isConditionReport ? report : undefined,
+    roomConditions: isConditionReport ? undefined : rooms,
+    propertyId,
     tenantId: insp.tenant_id || undefined,
     landlordId: insp.landlord_id || undefined,
     leaseId: insp.lease_id || undefined,
     version: insp.version,
     inspectionType: insp.inspection_type,
+    source: insp.source,
+    resumeRoomId: insp.resume_room_id || undefined,
+    type: isConditionReport
+      ? isMoveOut ? 'Move-Out Condition Report' : 'Move-In Condition Report'
+      : 'Property Inspection',
+    images: prop?.images?.filter(Boolean),
+    bedrooms: prop?.bedrooms ?? contextProperty?.bedrooms ?? undefined,
+    bathrooms: prop?.bathrooms ?? contextProperty?.bathrooms ?? undefined,
+    kitchens: prop?.kitchens ?? contextProperty?.kitchens ?? undefined,
+    price: prop?.price ?? undefined,
+    sqft: prop?.sqft ?? contextProperty?.sqft ?? undefined,
+    description: prop?.description ?? contextProperty?.description ?? undefined,
   };
 }
 
@@ -248,7 +290,9 @@ export function itemToApiPayload(item: InspectionItem): api.ApiInspectionCreateP
     inspection_type: isMoveOut ? 'move_out' : 'move_in',
     status: mapStatusToApi(item.status),
     phase: cr?.phase === 'DONE' ? 'done' : cr?.phase === 'MOVE_OUT' ? 'move_out' : 'move_in',
+    is_condition_report: !!cr,
   };
+  if (item.resumeRoomId) payload.resume_room_id = item.resumeRoomId;
 
   payload.dates = cr?.dates
     ? {
@@ -266,19 +310,7 @@ export function itemToApiPayload(item: InspectionItem): api.ApiInspectionCreateP
     };
     payload.move_in_notes = cr.moveInNotes || '';
     payload.move_out_notes = cr.moveOutNotes || '';
-    if (cr.rooms.length) {
-      payload.rooms = cr.rooms.map(r => ({
-        room_id: r.categoryId,
-        name: r.name,
-        move_in_completed: r.moveInCompleted,
-        move_out_completed: r.moveOutCompleted,
-        items: r.items.map(it => ({
-          label: it.label,
-          move_in: { comment: it.moveIn.comment, code: reverseConditionCode(it.moveIn.code) ?? null, photos: it.moveIn.photos || [] },
-          move_out: { comment: it.moveOut.comment, code: reverseConditionCode(it.moveOut.code) ?? null, photos: it.moveOut.photos || [] },
-        })),
-      }));
-    }
+    if (cr.rooms.length) payload.rooms = mapRoomsToApi(cr.rooms, false);
     payload.keys_and_controls = cr.keysAndControls.map(k => ({ type: k.type, issued_start: k.issuedStart, returned_end: k.returnedEnd }));
     payload.repairs_start_of_tenancy = cr.repairsStartOfTenancy.map(r => ({ description: r.description, completed: r.completed }));
     payload.damage_end_of_tenancy = cr.damageEndOfTenancy.map(d => ({ description: d.description, estimated_cost: d.estimatedCost, photos: d.photos || [] }));
@@ -301,6 +333,8 @@ export function itemToApiPayload(item: InspectionItem): api.ApiInspectionCreateP
     };
     if (cr.unitAddress?.street) payload.forwarding_address = mapAddressToApi(cr.unitAddress);
     if (cr.landlordEndOfTenancyAddress?.street) payload.landlord_end_of_tenancy_address = mapAddressToApi(cr.landlordEndOfTenancyAddress);
+  } else if (item.roomConditions) {
+    payload.rooms = mapRoomsToApi(item.roomConditions, true);
   }
 
   return payload;
@@ -323,7 +357,23 @@ export async function createInspectionOnServer(item: InspectionItem): Promise<{ 
 }
 
 export async function updateInspectionOnServer(item: InspectionItem): Promise<api.ApiInspection> {
-  return api.updateInspection(item.id, itemToApiPayload(item));
+  return api.updateInspection(item.id, itemToApiUpdatePayload(item));
+}
+
+export function itemToApiUpdatePayload(item: InspectionItem): Partial<api.ApiInspectionCreatePayload> {
+  const payload = itemToApiPayload(item);
+  if (item.source === 'lease_workflow') {
+    delete payload.property_id;
+    delete payload.tenant_id;
+    delete payload.landlord_id;
+    delete payload.lease_id;
+    delete payload.inspection_type;
+    delete payload.status;
+    delete payload.phase;
+    delete payload.signatures;
+    delete payload.is_condition_report;
+  }
+  return payload;
 }
 
 export async function updateInspectionStatusOnServer(id: string, status: InspectionItem['status']): Promise<api.ApiInspection> {

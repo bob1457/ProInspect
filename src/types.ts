@@ -180,8 +180,10 @@ export interface InspectionItem {
   tenantId?: string;
   landlordId?: string;
   leaseId?: string;
+  source?: 'manual' | 'lease_workflow';
   version?: number;
   inspectionType?: 'move_in' | 'move_out';
+  resumeRoomId?: string;
   // Property-level facts synced from the backend `properties` collection.
   images?: string[];
   bedrooms?: number;

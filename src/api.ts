@@ -8,7 +8,7 @@ declare global {
   }
 }
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001';
+const API_BASE = import.meta.env?.VITE_API_BASE_URL || 'http://localhost:8001';
 
 const TOKEN_KEY = 'proinspect_token';
 
@@ -147,6 +147,7 @@ export interface ApiRoomItem {
 
 export interface ApiRoom {
   room_id: string;
+  category_id?: string | null;
   name: string;
   items: ApiRoomItem[];
   move_in_completed: boolean;
@@ -222,6 +223,13 @@ export interface ApiInspection {
     property: {
       property_id: string;
       address: string;
+      property_type?: string | null;
+      bedrooms?: number | null;
+      bathrooms?: number | null;
+      kitchens?: number | null;
+      parking?: number | null;
+      sqft?: number | null;
+      description?: string | null;
     };
     tenants: Array<{ legal_name: string }>;
     landlords: Array<{ legal_name: string }>;
@@ -233,6 +241,9 @@ export interface ApiInspection {
   inspection_type: ApiInspectionType;
   status: ApiInspectionStatus;
   phase: ApiInspectionPhase;
+  source?: 'manual' | 'lease_workflow';
+  is_condition_report?: boolean;
+  resume_room_id?: string | null;
   dates: ApiDates;
   participants: ApiParticipants;
   move_in_notes: string;
@@ -253,6 +264,7 @@ export interface ApiInspection {
 
 export interface ApiProperty {
   id: string;
+  source_id?: string | null;
   name: string;
   address: string;
   created_at: string;
@@ -302,6 +314,8 @@ export interface ApiInspectionCreatePayload {
   inspection_type: ApiInspectionType;
   status: ApiInspectionStatus;
   phase?: ApiInspectionPhase;
+  is_condition_report?: boolean;
+  resume_room_id?: string | null;
   dates?: ApiDates;
   participants?: ApiParticipants;
   move_in_notes?: string;
