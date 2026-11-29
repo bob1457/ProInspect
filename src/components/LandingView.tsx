@@ -45,10 +45,10 @@ export default function LandingView({
   };
 
   return (
-    <div className="bg-[#fbf9ff] text-slate-900 font-sans selection:bg-indigo-100 antialiased overflow-x-hidden">
+    <div className="bg-[#fbf8ff] text-slate-900 font-sans selection:bg-indigo-100 antialiased overflow-x-hidden">
       
       {/* 1. Header/Navigation */}
-      <header className="sticky top-0 z-[60] bg-[#fbf9ff]/80 backdrop-blur-md border-b border-slate-100">
+      <header className="proinspect-landing-header sticky top-0 z-[60] bg-[#fbf8ff]/80 backdrop-blur-md border-b border-slate-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between">
           
           {/* Brand Logo */}
@@ -110,7 +110,7 @@ export default function LandingView({
                 </button>
                 <button 
                   onClick={onSignIn}
-                  className="text-sm font-bold text-slate-600 hover:text-[#00288e] px-4 py-2 transition-colors cursor-pointer"
+                  className="proinspect-landing-sign-in whitespace-nowrap rounded-lg border border-slate-300 text-sm font-bold text-slate-700 hover:bg-slate-100 hover:text-[#00288e] px-4 py-2 transition-colors cursor-pointer"
                 >
                   Sign In
                 </button>

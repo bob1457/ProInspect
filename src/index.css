@@ -269,6 +269,20 @@ html.dark, .dark {
   background-color: #1e293b !important;
 }
 
+.dark .proinspect-landing-header {
+  background-color: rgba(2, 6, 23, 0.96) !important;
+}
+
+.dark .proinspect-landing-sign-in {
+  border-color: #64748b !important;
+  color: #f8fafc !important;
+}
+
+.dark .proinspect-landing-sign-in:hover {
+  background-color: #1e293b !important;
+  color: #93c5fd !important;
+}
+
 .dark button.border-slate-200 {
   border-color: #334155 !important;
 }
