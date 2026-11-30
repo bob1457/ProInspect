@@ -43,6 +43,7 @@ function AddressEditor({ title, value, disabled, onChange }: {
 export default function RTB27DetailsForm({ report, phase, onChange }: RTB27DetailsFormProps) {
   const startDisabled = phase !== 'MOVE_IN';
   const endDisabled = phase !== 'MOVE_OUT';
+  const repairsEndOfTenancy = report.repairsEndOfTenancy || [];
   const latestReport = useRef(report);
   latestReport.current = report;
   const update = <K extends keyof ConditionReport>(key: K, value: ConditionReport[K]) => {
@@ -122,6 +123,16 @@ export default function RTB27DetailsForm({ report, phase, onChange }: RTB27Detai
         <fieldset disabled={endDisabled} className="space-y-4 disabled:opacity-80">
           <legend className="text-[10px] font-black text-amber-700 uppercase tracking-widest mb-2">End of Tenancy</legend>
           <label className={labelClass}><span>Tenant agent on move-out</span><input className={inputClass} value={report.participants.tenantAgentMoveOut || ''} onChange={event => update('participants', { ...report.participants, tenantAgentMoveOut: event.target.value })} /></label>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between"><h6 className="text-[11px] font-black text-slate-700">Repairs required at end</h6><button type="button" onClick={() => update('repairsEndOfTenancy', [...repairsEndOfTenancy, { description: '', completed: false }])} className="p-1 text-indigo-700"><Plus className="w-4 h-4" /></button></div>
+            {repairsEndOfTenancy.map((repair, index) => (
+              <div key={index} className="flex items-center gap-2">
+                <input className={inputClass} placeholder="Repair description" value={repair.description} onChange={event => update('repairsEndOfTenancy', repairsEndOfTenancy.map((item, itemIndex) => itemIndex === index ? { ...item, description: event.target.value } : item))} />
+                <label className="text-[10px] font-semibold text-slate-500 flex items-center gap-1"><input type="checkbox" checked={repair.completed} onChange={event => update('repairsEndOfTenancy', repairsEndOfTenancy.map((item, itemIndex) => itemIndex === index ? { ...item, completed: event.target.checked } : item))} />Done</label>
+                <button type="button" onClick={() => update('repairsEndOfTenancy', repairsEndOfTenancy.filter((_, itemIndex) => itemIndex !== index))} className="p-1 text-rose-500"><Trash2 className="w-4 h-4" /></button>
+              </div>
+            ))}
+          </div>
           <div className="space-y-2">
             <div className="flex items-center justify-between"><h6 className="text-[11px] font-black text-slate-700">Tenant-responsible damage</h6><button type="button" onClick={() => update('damageEndOfTenancy', [...report.damageEndOfTenancy, { description: '', estimatedCost: 0, photos: [] }])} className="p-1 text-indigo-700"><Plus className="w-4 h-4" /></button></div>
             {report.damageEndOfTenancy.map((damage, index) => (

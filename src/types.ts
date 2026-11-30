@@ -145,6 +145,7 @@ export interface ConditionReport {
   moveOutNotes: string;
   keysAndControls: KeyControlItem[];
   repairsStartOfTenancy: RepairItem[];
+  repairsEndOfTenancy: RepairItem[];
   damageEndOfTenancy: DamageItem[];
   agreements: ConditionReportAgreements;
   signatures: ConditionReportSignatures;

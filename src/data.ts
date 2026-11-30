@@ -119,6 +119,7 @@ export const createEmptyConditionReport = (unitAddress: string): ConditionReport
   moveOutNotes: '',
   keysAndControls: createDefaultKeyControls(),
   repairsStartOfTenancy: [],
+  repairsEndOfTenancy: [],
   damageEndOfTenancy: [],
   agreements: {
     tenantMoveInDisagreeReason: '',

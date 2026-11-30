@@ -255,6 +255,7 @@ export interface ApiInspection {
   rooms: ApiRoom[];
   keys_and_controls: ApiKeyControl[];
   repairs_start_of_tenancy: ApiRepairItem[];
+  repairs_end_of_tenancy: ApiRepairItem[];
   damage_end_of_tenancy: ApiDamageItem[];
   agreements: ApiAgreements;
   signatures: ApiSignatures;
@@ -329,6 +330,7 @@ export interface ApiInspectionCreatePayload {
   rooms?: ApiRoom[];
   keys_and_controls?: ApiKeyControl[];
   repairs_start_of_tenancy?: ApiRepairItem[];
+  repairs_end_of_tenancy?: ApiRepairItem[];
   damage_end_of_tenancy?: ApiDamageItem[];
   agreements?: ApiAgreements;
   signatures?: ApiSignatures;

@@ -56,6 +56,7 @@ function makeApiInspection(overrides: Partial<ApiInspection> = {}): ApiInspectio
     rooms: [],
     keys_and_controls: [],
     repairs_start_of_tenancy: [],
+    repairs_end_of_tenancy: [],
     damage_end_of_tenancy: [],
     agreements: {
       tenant_move_in_disagree_reason: '',
@@ -98,6 +99,7 @@ test('generic dashboard room checkpoints map to and from the API payload', () =>
     rooms: payload.rooms || [],
     keys_and_controls: [],
     repairs_start_of_tenancy: [],
+    repairs_end_of_tenancy: [],
     damage_end_of_tenancy: [],
     agreements: {
       tenant_move_in_disagree_reason: '',
@@ -208,6 +210,44 @@ test('inspection addresses map from the lease snapshot and persist independently
   assert.equal(payload.landlord_service_address?.street, '200 Service Road');
   assert.equal(payload.forwarding_address?.street, '20 New Address');
   assert.equal(payload.landlord_end_of_tenancy_address?.street, '300 End Street');
+});
+
+test('end-of-tenancy repairs and agreement choices round-trip through the API', () => {
+  const report = createEmptyConditionReport('1 Test Street');
+  report.repairsEndOfTenancy = [{ description: 'Patch nail holes', completed: true }];
+  report.agreements.tenantMoveInAgree = true;
+  report.agreements.tenantMoveOutAgree = false;
+  report.agreements.tenantMoveOutDisagreeReason = 'The condition differs from the report.';
+  const item: InspectionItem = { ...genericInspection, conditionReport: report };
+
+  const payload = itemToApiPayload(item);
+  assert.deepEqual(payload.repairs_end_of_tenancy, [
+    { description: 'Patch nail holes', completed: true },
+  ]);
+  assert.equal(payload.agreements?.tenant_move_in_agree, true);
+  assert.equal(payload.agreements?.tenant_move_out_agree, false);
+
+  const restored = apiInspectionToItem(
+    makeApiInspection({
+      is_condition_report: true,
+      repairs_end_of_tenancy: [{ description: 'Patch nail holes', completed: true }],
+      agreements: {
+        tenant_move_in_agree: true,
+        tenant_move_in_disagree_reason: '',
+        tenant_move_out_agree: false,
+        tenant_move_out_disagree_reason: 'The condition differs from the report.',
+        deposit_deductions: { security_deposit: 0, pet_deposit: 0, items: [] },
+      },
+    }),
+    { properties: new Map(), tenants: new Map(), landlords: new Map() },
+    'Test Inspector'
+  );
+  assert.deepEqual(restored.conditionReport?.repairsEndOfTenancy, [
+    { description: 'Patch nail holes', completed: true },
+  ]);
+  assert.equal(restored.conditionReport?.agreements.tenantMoveInAgree, true);
+  assert.equal(restored.conditionReport?.agreements.tenantMoveOutAgree, false);
+  assert.equal(restored.conditionReport?.agreements.tenantMoveOutDisagreeReason, 'The condition differs from the report.');
 });
 
 test('workflow inspection updates omit backend-protected fields', () => {

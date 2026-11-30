@@ -5,7 +5,7 @@ import {
   Bath, Tv, Cloud, Sliders, X, ChevronRight, ChevronLeft, Sparkles, Mic, MicOff, Send, Save, ClipboardList, LogOut,
   PenTool, Trash2, Camera, Upload, Image, Eye, Plus, KeyRound
 } from 'lucide-react';
-import { InspectionItem, PersonalInfo, ActivityLogItem, ConditionCode, ConditionReport, ConditionReportRoom, KeyControlItem } from '../types';
+import { InspectionItem, PersonalInfo, ActivityLogItem, ConditionCode, ConditionReport, ConditionReportRoom, ConditionReportAgreements, KeyControlItem, RepairItem } from '../types';
 import { RTB27_ROOM_TEMPLATE, getConditionReportRooms, createRoomInstance, withDefaultKeyControls } from '../data';
 import RTB27Report, { RTB27ReportScope } from './RTB27Report';
 import PropertyLeafletMap from './PropertyLeafletMap';
@@ -35,6 +35,68 @@ const CONDITION_CODE_OPTIONS: { code: ConditionCode; label: string }[] = [
 ];
 
 const displayConditionCode = (code: ConditionCode) => code === 'V' ? '✓' : code;
+
+const createEmptyAgreements = (): ConditionReportAgreements => ({
+  tenantMoveInDisagreeReason: '',
+  tenantMoveOutDisagreeReason: '',
+  depositDeductions: { securityDeposit: 0, petDeposit: 0, items: [] },
+});
+
+function RepairListEditor({ title, repairs, disabled, onChange }: {
+  title: string;
+  repairs: RepairItem[];
+  disabled: boolean;
+  onChange: (repairs: RepairItem[]) => void;
+}) {
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-sm font-extrabold text-slate-800">{title}</h3>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange([...repairs, { description: '', completed: false }])}
+          className="inline-flex items-center gap-1 text-xs font-bold text-indigo-700 hover:text-indigo-900 disabled:opacity-50"
+        >
+          <Plus className="w-4 h-4" />
+          Add repair
+        </button>
+      </div>
+      {repairs.length ? repairs.map((repair, index) => (
+        <div key={index} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2">
+          <input
+            aria-label={`${title} repair ${index + 1}`}
+            disabled={disabled}
+            className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#00288e] disabled:bg-slate-100 disabled:text-slate-500"
+            placeholder="Describe the repair"
+            value={repair.description}
+            onChange={event => onChange(repairs.map((item, itemIndex) => itemIndex === index ? { ...item, description: event.target.value } : item))}
+          />
+          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+            <input
+              type="checkbox"
+              disabled={disabled}
+              checked={repair.completed}
+              onChange={event => onChange(repairs.map((item, itemIndex) => itemIndex === index ? { ...item, completed: event.target.checked } : item))}
+            />
+            Done
+          </label>
+          <button
+            type="button"
+            disabled={disabled}
+            aria-label={`Remove ${title.toLowerCase()} repair ${index + 1}`}
+            onClick={() => onChange(repairs.filter((_, itemIndex) => itemIndex !== index))}
+            className="p-2 text-rose-500 hover:bg-rose-50 rounded-lg disabled:opacity-50"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+      )) : (
+        <p className="text-xs text-slate-400 italic">No repairs listed.</p>
+      )}
+    </section>
+  );
+}
 
 const getRoomIcon = (categoryName: string) => {
   const n = categoryName.toLowerCase();
@@ -88,7 +150,7 @@ export default function PropertyDashboardView({
   // 1..N room instances (e.g. a second "Bedroom").
   const initialRooms = property.conditionReport?.rooms ?? property.roomConditions ?? getConditionReportRooms();
   const savedRoom = initialRooms.find(room => room.id === property.resumeRoomId);
-  const [propertyTab, setPropertyTab] = useState<'dashboard' | 'room' | 'keys' | 'summary'>(
+  const [propertyTab, setPropertyTab] = useState<'dashboard' | 'room' | 'keys' | 'tenancy' | 'summary'>(
     savedRoom ? 'room' : 'dashboard'
   );
   const [roomsState, setRoomsState] = useState<ConditionReportRoom[]>(initialRooms);
@@ -96,6 +158,12 @@ export default function PropertyDashboardView({
     withDefaultKeyControls(property.conditionReport?.keysAndControls)
   );
   const [savingKeysAndControls, setSavingKeysAndControls] = useState(false);
+  const [repairsStartState, setRepairsStartState] = useState<RepairItem[]>(property.conditionReport?.repairsStartOfTenancy ?? []);
+  const [repairsEndState, setRepairsEndState] = useState<RepairItem[]>(property.conditionReport?.repairsEndOfTenancy ?? []);
+  const [agreementsState, setAgreementsState] = useState<ConditionReportAgreements>(
+    property.conditionReport?.agreements ?? createEmptyAgreements()
+  );
+  const [savingTenancyDetails, setSavingTenancyDetails] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<string>(
     savedRoom?.categoryId ?? RTB27_ROOM_TEMPLATE[0].id
   );
@@ -112,10 +180,23 @@ export default function PropertyDashboardView({
   useEffect(() => {
     const savedKeysAndControls = property.conditionReport?.keysAndControls;
     setKeysAndControlsState(withDefaultKeyControls(savedKeysAndControls));
+    setRepairsStartState(property.conditionReport?.repairsStartOfTenancy ?? []);
+    setRepairsEndState(property.conditionReport?.repairsEndOfTenancy ?? []);
+    setAgreementsState(property.conditionReport?.agreements ?? createEmptyAgreements());
   }, [property.id]);
 
   const instancesFor = (categoryId: string) => roomsState.filter(room => room.categoryId === categoryId);
   const activeInstance = roomsState.find(room => room.id === activeInstanceId[activeCategoryId]);
+  const currentConditionReport: ConditionReport | undefined = property.conditionReport
+    ? {
+        ...property.conditionReport,
+        rooms: roomsState,
+        keysAndControls: keysAndControlsState,
+        repairsStartOfTenancy: repairsStartState,
+        repairsEndOfTenancy: repairsEndState,
+        agreements: agreementsState,
+      }
+    : undefined;
 
   // Custom states for interactive simulation
   const [syncing, setSyncing] = useState(false);
@@ -208,8 +289,8 @@ export default function PropertyDashboardView({
   ): Promise<boolean> => {
     return onSaveInspection(
       property.id,
-      isConditionReportMode
-        ? { conditionReport: { ...property.conditionReport!, rooms, keysAndControls: keysAndControlsState }, resumeRoomId }
+      currentConditionReport
+        ? { conditionReport: { ...currentConditionReport, rooms }, resumeRoomId }
         : { roomConditions: rooms, resumeRoomId }
     );
   };
@@ -219,20 +300,44 @@ export default function PropertyDashboardView({
   };
 
   const handleSaveKeysAndControls = async () => {
-    if (!property.conditionReport || !canAudit) return;
+    if (!currentConditionReport || !canAudit) return;
     setSavingKeysAndControls(true);
     try {
       const saved = await onSaveInspection(property.id, {
-        conditionReport: {
-          ...property.conditionReport,
-          rooms: roomsState,
-          keysAndControls: keysAndControlsState,
-        },
+        conditionReport: currentConditionReport,
         resumeRoomId: activeInstance?.id,
       });
       if (saved) onTriggerToast('Keys and controls saved.');
     } finally {
       setSavingKeysAndControls(false);
+    }
+  };
+
+  const updateAgreementChoice = (
+    field: 'tenantMoveInAgree' | 'tenantMoveOutAgree',
+    value: boolean,
+    checked: boolean
+  ) => {
+    setAgreementsState(prev => ({
+      ...prev,
+      [field]: checked ? value : prev[field] === value ? undefined : prev[field],
+    }));
+  };
+
+  const handleSaveTenancyDetails = async () => {
+    if (!currentConditionReport || !canAudit) return;
+    setSavingTenancyDetails(true);
+    try {
+      const saved = await onSaveInspection(property.id, {
+        conditionReport: currentConditionReport,
+        resumeRoomId: activeInstance?.id,
+      });
+      if (saved) {
+        onTriggerToast('Repairs and tenancy statements saved.');
+        setPropertyTab('summary');
+      }
+    } finally {
+      setSavingTenancyDetails(false);
     }
   };
 
@@ -533,7 +638,7 @@ export default function PropertyDashboardView({
       photos: photos,
       findings: findings,
       resumeRoomId: activeInstance?.id,
-      ...(isConditionReportMode ? { conditionReport: { ...property.conditionReport!, rooms: roomsState, keysAndControls: keysAndControlsState } } : { roomConditions: roomsState })
+      ...(currentConditionReport ? { conditionReport: currentConditionReport } : { roomConditions: roomsState })
     });
     if (saved) onBack();
   };
@@ -546,6 +651,8 @@ export default function PropertyDashboardView({
     const nextCategoryId = categories[currentIndex + 1];
     if (nextCategoryId) {
       setActiveCategoryId(nextCategoryId);
+    } else if (isConditionReportMode) {
+      setPropertyTab('tenancy');
     } else {
       setPropertyTab('summary');
     }
@@ -563,7 +670,7 @@ export default function PropertyDashboardView({
       findings: findings,
       photos: photos,
       resumeRoomId: activeInstance?.id,
-      ...(isConditionReportMode ? { conditionReport: { ...property.conditionReport!, rooms: roomsState, keysAndControls: keysAndControlsState } } : { roomConditions: roomsState })
+      ...(currentConditionReport ? { conditionReport: currentConditionReport } : { roomConditions: roomsState })
     });
     if (!saved) return;
     onTriggerToast(`🎉 Inspection Report for "${property.propertyName}" has been finalized and submitted to State Records.`);
@@ -571,8 +678,8 @@ export default function PropertyDashboardView({
   };
 
   const handlePrintConditionReport = async () => {
-    if (!property.conditionReport) return;
-    const report: ConditionReport = { ...property.conditionReport, rooms: roomsState, keysAndControls: keysAndControlsState };
+    if (!currentConditionReport) return;
+    const report = currentConditionReport;
     const scope: RTB27ReportScope = report.phase === 'DONE' ? 'FULL' : 'MOVE_IN';
     const saved = await onSaveInspection(property.id, {
       conditionReport: report,
@@ -693,6 +800,23 @@ export default function PropertyDashboardView({
                 </button>
               )}
 
+              {isConditionReportMode && (
+                <button
+                  onClick={() => { if (!sidebarEnabled) { onTriggerToast('Start a new inspection to edit repairs and tenant statements.'); return; } setPropertyTab('tenancy'); }}
+                  disabled={!sidebarEnabled}
+                  title="Repairs and Agreements"
+                  className={`w-full text-center py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center ${
+                    !sidebarEnabled
+                      ? 'text-indigo-500/50 cursor-not-allowed'
+                      : propertyTab === 'tenancy'
+                      ? 'bg-indigo-600/50 text-white shadow-md'
+                      : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
+                  }`}
+                >
+                  <ClipboardList className={`w-5 h-5 ${sidebarEnabled ? 'text-indigo-300' : 'text-indigo-500/40'}`} />
+                </button>
+              )}
+
               <button
                 onClick={() => { if (!sidebarEnabled) { onTriggerToast("Start a new inspection to view the report summary."); return; } setPropertyTab('summary'); }}
                 disabled={!sidebarEnabled}
@@ -769,6 +893,20 @@ export default function PropertyDashboardView({
                   >
                     <KeyRound className={`w-4 h-4 ${sidebarEnabled ? 'text-indigo-300' : 'text-indigo-500/40'}`} />
                     <span>W. Keys and Controls</span>
+                  </button>
+                  <button
+                    onClick={() => { if (!sidebarEnabled) { onTriggerToast('Start a new inspection to edit repairs and tenant statements.'); return; } setPropertyTab('tenancy'); }}
+                    disabled={!sidebarEnabled}
+                    className={`w-full text-left px-4 py-3 rounded-xl text-xs font-bold transition-all flex items-center gap-3 ${
+                      !sidebarEnabled
+                        ? 'text-indigo-500/50 cursor-not-allowed'
+                        : propertyTab === 'tenancy'
+                        ? 'bg-indigo-600/50 text-white border-l-4 border-white shadow-md'
+                        : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
+                    }`}
+                  >
+                    <ClipboardList className={`w-4 h-4 ${sidebarEnabled ? 'text-indigo-300' : 'text-indigo-500/40'}`} />
+                    <span>Repairs &amp; Agreements</span>
                   </button>
                 </>
               )}
@@ -1212,6 +1350,121 @@ export default function PropertyDashboardView({
               </div>
             </div>
 
+          </div>
+        )}
+
+        {propertyTab === 'tenancy' && isConditionReportMode && (
+          <div className="max-w-4xl space-y-6 animate-fade-in">
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs">
+              <span className="text-[10px] font-black text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-md uppercase tracking-widest">
+                RTB-27 Report Details
+              </span>
+              <h2 className="text-2xl font-black text-slate-950 mt-3 tracking-tight">Repairs and Tenant Statements</h2>
+              <p className="text-xs text-slate-500 font-medium mt-2">
+                Record agreed repairs and whether the tenant agrees with each inspection report.
+              </p>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-7">
+              <RepairListEditor
+                title="Repairs required at start of tenancy"
+                repairs={repairsStartState}
+                disabled={!canAudit || activePhase !== 'moveIn'}
+                onChange={setRepairsStartState}
+              />
+              <div className="border-t border-slate-100 pt-6">
+                <RepairListEditor
+                  title="Repairs required at end of tenancy"
+                  repairs={repairsEndState}
+                  disabled={!canAudit || activePhase !== 'moveOut'}
+                  onChange={setRepairsEndState}
+                />
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-7">
+              <fieldset disabled={!canAudit || activePhase !== 'moveIn'} className="space-y-3 disabled:opacity-70">
+                <legend className="text-sm font-extrabold text-slate-800">Start-of-tenancy tenant statement</legend>
+                <p className="text-xs text-slate-500">Does the tenant agree that this report fairly represents the condition of the rental unit?</p>
+                <div className="flex flex-col sm:flex-row gap-4 text-sm font-semibold text-slate-700">
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={agreementsState.tenantMoveInAgree === true}
+                      onChange={event => updateAgreementChoice('tenantMoveInAgree', true, event.target.checked)}
+                    />
+                    Agree
+                  </label>
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={agreementsState.tenantMoveInAgree === false}
+                      onChange={event => updateAgreementChoice('tenantMoveInAgree', false, event.target.checked)}
+                    />
+                    Disagree
+                  </label>
+                </div>
+                {agreementsState.tenantMoveInAgree === false && (
+                  <textarea
+                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#00288e]"
+                    rows={3}
+                    placeholder="Explain why the tenant disagrees"
+                    value={agreementsState.tenantMoveInDisagreeReason}
+                    onChange={event => setAgreementsState(prev => ({ ...prev, tenantMoveInDisagreeReason: event.target.value }))}
+                  />
+                )}
+              </fieldset>
+
+              <fieldset disabled={!canAudit || activePhase !== 'moveOut'} className="space-y-3 border-t border-slate-100 pt-6 disabled:opacity-70">
+                <legend className="text-sm font-extrabold text-slate-800">End-of-tenancy tenant statement</legend>
+                <p className="text-xs text-slate-500">Does the tenant agree that this report fairly represents the condition of the rental unit?</p>
+                <div className="flex flex-col sm:flex-row gap-4 text-sm font-semibold text-slate-700">
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={agreementsState.tenantMoveOutAgree === true}
+                      onChange={event => updateAgreementChoice('tenantMoveOutAgree', true, event.target.checked)}
+                    />
+                    Agree
+                  </label>
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={agreementsState.tenantMoveOutAgree === false}
+                      onChange={event => updateAgreementChoice('tenantMoveOutAgree', false, event.target.checked)}
+                    />
+                    Disagree
+                  </label>
+                </div>
+                {agreementsState.tenantMoveOutAgree === false && (
+                  <textarea
+                    className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#00288e]"
+                    rows={3}
+                    placeholder="Explain why the tenant disagrees"
+                    value={agreementsState.tenantMoveOutDisagreeReason}
+                    onChange={event => setAgreementsState(prev => ({ ...prev, tenantMoveOutDisagreeReason: event.target.value }))}
+                  />
+                )}
+              </fieldset>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setPropertyTab('room')}
+                className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all"
+              >
+                ← Back to final inspection area
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveTenancyDetails}
+                disabled={!canAudit || savingTenancyDetails}
+                className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold rounded-xl transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {savingTenancyDetails ? 'Saving...' : 'Save and Continue to Report Summary'}
+              </button>
+            </div>
           </div>
         )}
 

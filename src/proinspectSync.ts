@@ -248,6 +248,7 @@ export function apiInspectionToItem(insp: api.ApiInspection, refs: ReferenceMaps
     moveOutNotes: insp.move_out_notes || '',
     keysAndControls: (insp.keys_and_controls || []).map(k => ({ type: k.type, issuedStart: k.issued_start, returnedEnd: k.returned_end })),
     repairsStartOfTenancy: (insp.repairs_start_of_tenancy || []).map(r => ({ description: r.description, completed: r.completed })),
+    repairsEndOfTenancy: (insp.repairs_end_of_tenancy || []).map(r => ({ description: r.description, completed: r.completed })),
     damageEndOfTenancy: (insp.damage_end_of_tenancy || []).map(d => ({ description: d.description, estimatedCost: d.estimated_cost, photos: d.photos || [] })),
     agreements: {
       tenantMoveInAgree: insp.agreements?.tenant_move_in_agree ?? undefined,
@@ -350,6 +351,7 @@ export function itemToApiPayload(item: InspectionItem): api.ApiInspectionCreateP
     if (cr.rooms.length) payload.rooms = mapRoomsToApi(cr.rooms, false);
     payload.keys_and_controls = cr.keysAndControls.map(k => ({ type: k.type, issued_start: k.issuedStart, returned_end: k.returnedEnd }));
     payload.repairs_start_of_tenancy = cr.repairsStartOfTenancy.map(r => ({ description: r.description, completed: r.completed }));
+    payload.repairs_end_of_tenancy = (cr.repairsEndOfTenancy || []).map(r => ({ description: r.description, completed: r.completed }));
     payload.damage_end_of_tenancy = cr.damageEndOfTenancy.map(d => ({ description: d.description, estimated_cost: d.estimatedCost, photos: d.photos || [] }));
     payload.agreements = {
       tenant_move_in_agree: cr.agreements.tenantMoveInAgree ?? null,

@@ -203,8 +203,17 @@ export default function RTB27Report({ inspection, report, scope }: RTB27ReportPr
           <div className="rtb-writing-area small">{report.agreements.tenantMoveInDisagreeReason}</div>
         </FormSection>
         <FormSection title="Z. End of Tenancy">
-          <h3>List damage to the rental unit or residential property for which the tenant is responsible:</h3>
-          <div className="rtb-writing-area">{scope === 'FULL' && report.damageEndOfTenancy.map((damage, index) => <p key={index}>{index + 1}. {damage.description} {money(damage.estimatedCost)}</p>)}</div>
+          <h3>List repairs to complete at the end of tenancy and damage for which the tenant is responsible:</h3>
+          <div className="rtb-writing-area">
+            {scope === 'FULL' && (
+              <>
+                <p><strong>Repairs to be completed:</strong></p>
+                {(report.repairsEndOfTenancy || []).map((repair, index) => <p key={`repair-${index}`}>{index + 1}. {repair.description}{repair.completed ? ' (completed)' : ''}</p>)}
+                <p><strong>Tenant-responsible damage:</strong></p>
+                {report.damageEndOfTenancy.map((damage, index) => <p key={`damage-${index}`}>{index + 1}. {damage.description} {money(damage.estimatedCost)}</p>)}
+              </>
+            )}
+          </div>
         </FormSection>
       </PageFrame>
 
@@ -255,7 +264,7 @@ export default function RTB27Report({ inspection, report, scope }: RTB27ReportPr
             <li><strong>I — Tenant's agent:</strong> Identify the tenant's representative for the move-out inspection, if applicable.</li>
             <li><strong>J–V — Condition:</strong> Revisit the same items and record their end-of-tenancy condition using codes and clear comments.</li>
             <li><strong>W — Keys and controls:</strong> Record what the tenant returned.</li>
-            <li><strong>Z — Damage:</strong> Describe damage for which the tenant may be responsible.</li>
+            <li><strong>Z — Repairs and damage:</strong> List agreed end-of-tenancy repairs separately from damage for which the tenant may be responsible.</li>
             <li><strong>1 — Tenant's statement:</strong> Record agreement or disagreement, identify disputed items and the tenant's view of their condition, then sign and date.</li>
             <li><strong>2 — Deposits:</strong> If the tenant authorizes deductions, list each amount and reason. An agent may agree only with the tenant's authorization.</li>
             <li><strong>3–4 — Signatures:</strong> The landlord and tenant (or tenant's agent) sign and date to confirm the move-out inspection is complete.</li>
