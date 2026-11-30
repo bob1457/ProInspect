@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { withDefaultKeyControls } from '../data';
 import { ConditionReport, ConditionReportAddress, ConditionReportRoom, InspectionItem } from '../types';
 
 export type RTB27ReportScope = 'MOVE_IN' | 'FULL';
@@ -85,12 +86,38 @@ function RoomRows({ room, scope }: { room: ConditionReportRoom; scope: RTB27Repo
   );
 }
 
-function ConditionPage({ page, categoryIds, rooms, scope, report }: {
+function KeyControlsTable({ report, scope }: { report: ConditionReport; scope: RTB27ReportScope }) {
+  const keyControls = withDefaultKeyControls(report.keysAndControls);
+  return (
+    <table className="rtb-key-table">
+      <colgroup><col /><col /><col /><col /></colgroup>
+      <thead>
+        <tr>
+          <th rowSpan={keyControls.length + 2}>W. Keys and Controls</th>
+          <th>Type of key or control</th>
+          <th># Issued at start of tenancy</th>
+          <th># Returned at end of tenancy</th>
+        </tr>
+      </thead>
+      <tbody>
+        {keyControls.map((item, index) => (
+          <tr key={`${item.type}-${index}`}>
+            <td>{item.type}</td>
+            <td>{item.issuedStart || ''}</td>
+            <td>{scope === 'FULL' ? item.returnedEnd || '' : ''}</td>
+          </tr>
+        ))}
+        <tr className="rtb-key-empty-row"><td /><td /><td /></tr>
+      </tbody>
+    </table>
+  );
+}
+
+function ConditionPage({ page, categoryIds, rooms, scope }: {
   page: number;
   categoryIds: string[];
   rooms: ConditionReportRoom[];
   scope: RTB27ReportScope;
-  report: ConditionReport;
 }) {
   const pageRooms = categoryIds.flatMap(categoryId => rooms.filter(room => room.categoryId === categoryId));
   return (
@@ -114,14 +141,6 @@ function ConditionPage({ page, categoryIds, rooms, scope, report }: {
         </thead>
         {pageRooms.map(room => <RoomRows key={room.id} room={room} scope={scope} />)}
       </table>
-      {page === 4 && (
-        <table className="rtb-key-table">
-          <thead><tr><th>W. Keys and Controls</th><th>Type of key or control</th><th># Issued at start of tenancy</th><th># Returned at end of tenancy</th></tr></thead>
-          <tbody>{report.keysAndControls.map((item, index) => (
-            <tr key={`${item.type}-${index}`}><td>{index === 0 ? 'Keys / controls' : ''}</td><td>{item.type}</td><td>{item.issuedStart || ''}</td><td>{scope === 'FULL' ? item.returnedEnd || '' : ''}</td></tr>
-          ))}</tbody>
-        </table>
-      )}
     </PageFrame>
   );
 }
@@ -167,10 +186,11 @@ export default function RTB27Report({ inspection, report, scope }: RTB27ReportPr
       </PageFrame>
 
       {CATEGORY_PAGES.map((categoryIds, index) => (
-        <ConditionPage key={index} page={index + 2} categoryIds={categoryIds} rooms={report.rooms} scope={scope} report={report} />
+        <ConditionPage key={index} page={index + 2} categoryIds={categoryIds} rooms={report.rooms} scope={scope} />
       ))}
 
       <PageFrame page={5}>
+        <KeyControlsTable report={report} scope={scope} />
         <FormSection title="X. Start of Tenancy">
           <h3>List repairs to be completed at the start of the tenancy:</h3>
           <div className="rtb-writing-area">{report.repairsStartOfTenancy.map((repair, index) => <p key={index}>{index + 1}. {repair.description}{repair.completed ? ' (completed)' : ''}</p>)}</div>

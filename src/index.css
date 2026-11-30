@@ -701,9 +701,37 @@ html.dark, .dark {
     margin-top: 2mm !important;
   }
 
+  .rtb-key-table col:nth-child(1) { width: 18% !important; }
+  .rtb-key-table col:nth-child(2) { width: 18% !important; }
+  .rtb-key-table col:nth-child(3) { width: 32% !important; }
+  .rtb-key-table col:nth-child(4) { width: 32% !important; }
+
   .rtb-key-table th {
-    background: #f3f4f6 !important;
+    background: #ffffff !important;
     vertical-align: middle !important;
+    text-align: center !important;
+    font-size: 9pt !important;
+    font-weight: 700 !important;
+  }
+
+  .rtb-key-table th:first-child {
+    text-align: left !important;
+    vertical-align: top !important;
+  }
+
+  .rtb-key-table tbody td {
+    min-height: 7mm !important;
+    vertical-align: middle !important;
+    font-size: 9pt !important;
+  }
+
+  .rtb-key-table tbody td:nth-child(n + 2),
+  .rtb-key-table .rtb-key-empty-row td {
+    background: #dde1ff !important;
+  }
+
+  .rtb-key-table .rtb-key-empty-row td {
+    height: 8mm !important;
   }
 
   .rtb-writing-area {

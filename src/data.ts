@@ -1,4 +1,4 @@
-import { PersonalInfo, CredentialItem, InspectionItem, FAQItem, InspectedRoom, ConditionReport, ConditionReportRoom, RoomItem } from './types';
+import { PersonalInfo, CredentialItem, InspectionItem, FAQItem, InspectedRoom, ConditionReport, ConditionReportRoom, KeyControlItem, RoomItem } from './types';
 
 // Standard set of rooms walked through during every property inspection.
 // Since properties don't yet store a configurable room layout, this fixed
@@ -89,6 +89,23 @@ const emptyConditionReportAddress = () => ({
   email: '',
 });
 
+export const createDefaultKeyControls = (): KeyControlItem[] => [
+  { type: 'Building entrance keys', issuedStart: 0, returnedEnd: 0 },
+  { type: 'Rental unit entrance main locks', issuedStart: 0, returnedEnd: 0 },
+  { type: 'Rental unit deadbolt', issuedStart: 0, returnedEnd: 0 },
+  { type: 'Parking remote control', issuedStart: 0, returnedEnd: 0 },
+];
+
+export const withDefaultKeyControls = (saved: KeyControlItem[] = []): KeyControlItem[] => {
+  const defaults = createDefaultKeyControls();
+  const defaultTypes = new Set(defaults.map(item => item.type));
+  const savedByType = new Map(saved.map(item => [item.type, item]));
+  return [
+    ...defaults.map(item => savedByType.get(item.type) ?? item),
+    ...saved.filter(item => !defaultTypes.has(item.type)),
+  ];
+};
+
 export const createEmptyConditionReport = (unitAddress: string): ConditionReport => ({
   phase: 'MOVE_IN',
   landlordNames: [],
@@ -100,12 +117,7 @@ export const createEmptyConditionReport = (unitAddress: string): ConditionReport
   rooms: getConditionReportRooms(),
   moveInNotes: '',
   moveOutNotes: '',
-  keysAndControls: [
-    { type: 'Building entrance keys', issuedStart: 0, returnedEnd: 0 },
-    { type: 'Rental unit entrance main locks', issuedStart: 0, returnedEnd: 0 },
-    { type: 'Rental unit deadbolt', issuedStart: 0, returnedEnd: 0 },
-    { type: 'Parking remote control', issuedStart: 0, returnedEnd: 0 },
-  ],
+  keysAndControls: createDefaultKeyControls(),
   repairsStartOfTenancy: [],
   damageEndOfTenancy: [],
   agreements: {

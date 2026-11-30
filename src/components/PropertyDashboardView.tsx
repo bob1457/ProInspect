@@ -3,10 +3,10 @@ import {
   Building, Check, CheckCircle2, AlertTriangle, ArrowRight, Search, 
   Filter, Download, RefreshCw, FileText, MapPin, User, Home, Utensils, 
   Bath, Tv, Cloud, Sliders, X, ChevronRight, ChevronLeft, Sparkles, Mic, MicOff, Send, Save, ClipboardList, LogOut,
-  PenTool, Trash2, Camera, Upload, Image, Eye, Plus
+  PenTool, Trash2, Camera, Upload, Image, Eye, Plus, KeyRound
 } from 'lucide-react';
-import { InspectionItem, PersonalInfo, ActivityLogItem, ConditionCode, ConditionReport, ConditionReportRoom } from '../types';
-import { RTB27_ROOM_TEMPLATE, getConditionReportRooms, createRoomInstance } from '../data';
+import { InspectionItem, PersonalInfo, ActivityLogItem, ConditionCode, ConditionReport, ConditionReportRoom, KeyControlItem } from '../types';
+import { RTB27_ROOM_TEMPLATE, getConditionReportRooms, createRoomInstance, withDefaultKeyControls } from '../data';
 import RTB27Report, { RTB27ReportScope } from './RTB27Report';
 import PropertyLeafletMap from './PropertyLeafletMap';
 import * as api from '../api';
@@ -88,10 +88,14 @@ export default function PropertyDashboardView({
   // 1..N room instances (e.g. a second "Bedroom").
   const initialRooms = property.conditionReport?.rooms ?? property.roomConditions ?? getConditionReportRooms();
   const savedRoom = initialRooms.find(room => room.id === property.resumeRoomId);
-  const [propertyTab, setPropertyTab] = useState<'dashboard' | 'room' | 'summary'>(
+  const [propertyTab, setPropertyTab] = useState<'dashboard' | 'room' | 'keys' | 'summary'>(
     savedRoom ? 'room' : 'dashboard'
   );
   const [roomsState, setRoomsState] = useState<ConditionReportRoom[]>(initialRooms);
+  const [keysAndControlsState, setKeysAndControlsState] = useState<KeyControlItem[]>(() =>
+    withDefaultKeyControls(property.conditionReport?.keysAndControls)
+  );
+  const [savingKeysAndControls, setSavingKeysAndControls] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<string>(
     savedRoom?.categoryId ?? RTB27_ROOM_TEMPLATE[0].id
   );
@@ -104,6 +108,11 @@ export default function PropertyDashboardView({
     if (savedRoom) map[savedRoom.categoryId] = savedRoom.id;
     return map;
   });
+
+  useEffect(() => {
+    const savedKeysAndControls = property.conditionReport?.keysAndControls;
+    setKeysAndControlsState(withDefaultKeyControls(savedKeysAndControls));
+  }, [property.id]);
 
   const instancesFor = (categoryId: string) => roomsState.filter(room => room.categoryId === categoryId);
   const activeInstance = roomsState.find(room => room.id === activeInstanceId[activeCategoryId]);
@@ -200,9 +209,31 @@ export default function PropertyDashboardView({
     return onSaveInspection(
       property.id,
       isConditionReportMode
-        ? { conditionReport: { ...property.conditionReport!, rooms }, resumeRoomId }
+        ? { conditionReport: { ...property.conditionReport!, rooms, keysAndControls: keysAndControlsState }, resumeRoomId }
         : { roomConditions: rooms, resumeRoomId }
     );
+  };
+
+  const updateKeyControl = (index: number, updates: Partial<KeyControlItem>) => {
+    setKeysAndControlsState(prev => prev.map((item, itemIndex) => itemIndex === index ? { ...item, ...updates } : item));
+  };
+
+  const handleSaveKeysAndControls = async () => {
+    if (!property.conditionReport || !canAudit) return;
+    setSavingKeysAndControls(true);
+    try {
+      const saved = await onSaveInspection(property.id, {
+        conditionReport: {
+          ...property.conditionReport,
+          rooms: roomsState,
+          keysAndControls: keysAndControlsState,
+        },
+        resumeRoomId: activeInstance?.id,
+      });
+      if (saved) onTriggerToast('Keys and controls saved.');
+    } finally {
+      setSavingKeysAndControls(false);
+    }
   };
 
   // General findings notes (can be updated via Voice or quick taps)
@@ -502,7 +533,7 @@ export default function PropertyDashboardView({
       photos: photos,
       findings: findings,
       resumeRoomId: activeInstance?.id,
-      ...(isConditionReportMode ? { conditionReport: { ...property.conditionReport!, rooms: roomsState } } : { roomConditions: roomsState })
+      ...(isConditionReportMode ? { conditionReport: { ...property.conditionReport!, rooms: roomsState, keysAndControls: keysAndControlsState } } : { roomConditions: roomsState })
     });
     if (saved) onBack();
   };
@@ -532,7 +563,7 @@ export default function PropertyDashboardView({
       findings: findings,
       photos: photos,
       resumeRoomId: activeInstance?.id,
-      ...(isConditionReportMode ? { conditionReport: { ...property.conditionReport!, rooms: roomsState } } : { roomConditions: roomsState })
+      ...(isConditionReportMode ? { conditionReport: { ...property.conditionReport!, rooms: roomsState, keysAndControls: keysAndControlsState } } : { roomConditions: roomsState })
     });
     if (!saved) return;
     onTriggerToast(`🎉 Inspection Report for "${property.propertyName}" has been finalized and submitted to State Records.`);
@@ -541,7 +572,7 @@ export default function PropertyDashboardView({
 
   const handlePrintConditionReport = async () => {
     if (!property.conditionReport) return;
-    const report: ConditionReport = { ...property.conditionReport, rooms: roomsState };
+    const report: ConditionReport = { ...property.conditionReport, rooms: roomsState, keysAndControls: keysAndControlsState };
     const scope: RTB27ReportScope = report.phase === 'DONE' ? 'FULL' : 'MOVE_IN';
     const saved = await onSaveInspection(property.id, {
       conditionReport: report,
@@ -645,6 +676,23 @@ export default function PropertyDashboardView({
                 );
               })}
 
+              {isConditionReportMode && (
+                <button
+                  onClick={() => { if (!sidebarEnabled) { onTriggerToast('Start a new inspection to edit keys and controls.'); return; } setPropertyTab('keys'); }}
+                  disabled={!sidebarEnabled}
+                  title="W. Keys and Controls"
+                  className={`w-full text-center py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center ${
+                    !sidebarEnabled
+                      ? 'text-indigo-500/50 cursor-not-allowed'
+                      : propertyTab === 'keys'
+                      ? 'bg-indigo-600/50 text-white shadow-md'
+                      : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
+                  }`}
+                >
+                  <KeyRound className={`w-5 h-5 ${sidebarEnabled ? 'text-indigo-300' : 'text-indigo-500/40'}`} />
+                </button>
+              )}
+
               <button
                 onClick={() => { if (!sidebarEnabled) { onTriggerToast("Start a new inspection to view the report summary."); return; } setPropertyTab('summary'); }}
                 disabled={!sidebarEnabled}
@@ -702,6 +750,28 @@ export default function PropertyDashboardView({
                   </button>
                 );
               })}
+
+              {isConditionReportMode && (
+                <>
+                  <div className="pt-3 pb-1.5 px-4">
+                    <span className="text-[9px] font-extrabold tracking-widest text-indigo-400 uppercase">Report Details</span>
+                  </div>
+                  <button
+                    onClick={() => { if (!sidebarEnabled) { onTriggerToast('Start a new inspection to edit keys and controls.'); return; } setPropertyTab('keys'); }}
+                    disabled={!sidebarEnabled}
+                    className={`w-full text-left px-4 py-3 rounded-xl text-xs font-bold transition-all flex items-center gap-3 ${
+                      !sidebarEnabled
+                        ? 'text-indigo-500/50 cursor-not-allowed'
+                        : propertyTab === 'keys'
+                        ? 'bg-indigo-600/50 text-white border-l-4 border-white shadow-md'
+                        : 'text-indigo-200 hover:bg-indigo-950 hover:text-white'
+                    }`}
+                  >
+                    <KeyRound className={`w-4 h-4 ${sidebarEnabled ? 'text-indigo-300' : 'text-indigo-500/40'}`} />
+                    <span>W. Keys and Controls</span>
+                  </button>
+                </>
+              )}
 
               <div className="pt-3 pb-1.5 px-4">
                 <span className="text-[9px] font-extrabold tracking-widest text-indigo-400 uppercase">Final Certification</span>
@@ -1142,6 +1212,95 @@ export default function PropertyDashboardView({
               </div>
             </div>
 
+          </div>
+        )}
+
+        {propertyTab === 'keys' && isConditionReportMode && (
+          <div className="max-w-4xl space-y-6 animate-fade-in">
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs">
+              <span className="text-[10px] font-black text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-md uppercase tracking-widest">
+                RTB-27 Report Details
+              </span>
+              <h2 className="text-2xl font-black text-slate-950 mt-3 tracking-tight">W. Keys and Controls</h2>
+              <p className="text-xs text-slate-500 font-medium mt-2">
+                Record every key or control issued at move-in and returned at move-out.
+              </p>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
+              <div className="hidden md:grid grid-cols-[minmax(0,1fr)_9rem_9rem] gap-3 px-1 text-[10px] font-black text-slate-500 uppercase tracking-wide">
+                <span>Type of key or control</span>
+                <span>Issued at start</span>
+                <span>Returned at end</span>
+              </div>
+              {keysAndControlsState.map((item, index) => (
+                <div key={index} className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_9rem_9rem] gap-3">
+                  <label className="space-y-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                    <span className="md:sr-only">Type of key or control {index + 1}</span>
+                    <input
+                      aria-label={`Type of key or control ${index + 1}`}
+                      disabled={!canAudit}
+                      className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#00288e] disabled:bg-slate-100 disabled:text-slate-500"
+                      value={item.type}
+                      onChange={event => updateKeyControl(index, { type: event.target.value })}
+                    />
+                  </label>
+                  <label className="space-y-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                    <span className="md:sr-only">Number issued at start</span>
+                    <input
+                      aria-label={`Number issued at start for key or control ${index + 1}`}
+                      disabled={!canAudit || activePhase !== 'moveIn'}
+                      type="number"
+                      min="0"
+                      className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#00288e] disabled:bg-slate-100 disabled:text-slate-500"
+                      value={item.issuedStart}
+                      onChange={event => updateKeyControl(index, { issuedStart: Number(event.target.value) })}
+                    />
+                  </label>
+                  <label className="space-y-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide">
+                    <span className="md:sr-only">Number returned at end</span>
+                    <input
+                      aria-label={`Number returned at end for key or control ${index + 1}`}
+                      disabled={!canAudit || activePhase !== 'moveOut'}
+                      type="number"
+                      min="0"
+                      className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#00288e] disabled:bg-slate-100 disabled:text-slate-500"
+                      value={item.returnedEnd}
+                      onChange={event => updateKeyControl(index, { returnedEnd: Number(event.target.value) })}
+                    />
+                  </label>
+                </div>
+              ))}
+
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={() => setKeysAndControlsState(prev => [...prev, { type: '', issuedStart: 0, returnedEnd: 0 }])}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 hover:text-indigo-900"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add another key or control
+                </button>
+              )}
+
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-3 border-t border-slate-100 pt-5">
+                <button
+                  type="button"
+                  onClick={() => setPropertyTab('dashboard')}
+                  className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all"
+                >
+                  ← Back to Dashboard
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveKeysAndControls}
+                  disabled={!canAudit || savingKeysAndControls}
+                  className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold rounded-xl transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {savingKeysAndControls ? 'Saving...' : 'Save Keys and Controls'}
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
