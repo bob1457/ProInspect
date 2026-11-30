@@ -33,6 +33,46 @@ const genericInspection: InspectionItem = {
   ],
 };
 
+function makeApiInspection(overrides: Partial<ApiInspection> = {}): ApiInspection {
+  const emptyAddress = {
+    first_name: '',
+    last_name: '',
+    unit: '',
+    street: '',
+    city: '',
+    province: '',
+    postal_code: '',
+    email: '',
+  };
+  return {
+    id: 'inspection-addresses',
+    inspection_type: 'move_in',
+    status: 'draft',
+    phase: 'move_in',
+    dates: {},
+    participants: {},
+    move_in_notes: '',
+    move_out_notes: '',
+    rooms: [],
+    keys_and_controls: [],
+    repairs_start_of_tenancy: [],
+    damage_end_of_tenancy: [],
+    agreements: {
+      tenant_move_in_disagree_reason: '',
+      tenant_move_out_disagree_reason: '',
+      deposit_deductions: { security_deposit: 0, pet_deposit: 0, items: [] },
+    },
+    signatures: {},
+    forwarding_address: emptyAddress,
+    landlord_end_of_tenancy_address: emptyAddress,
+    attachments: { photos: [], videos: [], documents: [] },
+    version: 1,
+    created_at: '2026-07-01T12:00:00Z',
+    updated_at: '2026-07-01T12:00:00Z',
+    ...overrides,
+  };
+}
+
 test('generic dashboard room checkpoints map to and from the API payload', () => {
   const payload = itemToApiPayload(genericInspection);
   assert.equal(payload.is_condition_report, false);
@@ -102,6 +142,72 @@ test('generic dashboard room checkpoints map to and from the API payload', () =>
   assert.equal(restored.roomConditions?.[0].categoryId, 'J');
   assert.equal(restored.roomConditions?.[0].items[0].moveIn.code, 'D');
   assert.equal(restored.roomConditions?.[0].items[0].moveIn.comment, 'Scuff by the door');
+});
+
+test('inspection addresses map from the lease snapshot and persist independently', () => {
+  const item = apiInspectionToItem(
+    makeApiInspection({
+      property_id: 'property-1',
+      context: {
+        property: {
+          property_id: 'property-1',
+          address: '10 Test Street',
+          rental_unit_address: {
+            unitNumber: '4',
+            streetNumber: '10',
+            streetName: 'Test Street',
+            city: 'Victoria',
+            province: 'BC',
+            postalCode: 'V8V 1A1',
+          },
+        },
+        tenants: [],
+        landlords: [],
+        landlord_service_address: {
+          unit: '2',
+          street: '200 Service Road',
+          city: 'Victoria',
+          province: 'BC',
+          postal_code: 'V8V 2B2',
+          email: 'landlord@example.com',
+        },
+      },
+      forwarding_address: {
+        first_name: 'Tenant',
+        last_name: '',
+        unit: '',
+        street: '20 New Address',
+        city: 'Vancouver',
+        province: 'BC',
+        postal_code: 'V5K 1A1',
+        email: '',
+      },
+      landlord_end_of_tenancy_address: {
+        first_name: 'Landlord',
+        last_name: '',
+        unit: '',
+        street: '300 End Street',
+        city: 'Victoria',
+        province: 'BC',
+        postal_code: 'V8V 3C3',
+        email: '',
+      },
+    }),
+    { properties: new Map(), tenants: new Map(), landlords: new Map() },
+    'Test Inspector'
+  );
+  const report = item.conditionReport!;
+  assert.equal(report.unitAddress.unit, '4');
+  assert.equal(report.unitAddress.street, '10 Test Street');
+  assert.equal(report.landlordAddress.street, '200 Service Road');
+  assert.equal(report.forwardingAddress.street, '20 New Address');
+  assert.equal(report.landlordEndOfTenancyAddress.street, '300 End Street');
+
+  const payload = itemToApiPayload(item);
+  assert.equal(payload.rental_unit_address?.street, '10 Test Street');
+  assert.equal(payload.landlord_service_address?.street, '200 Service Road');
+  assert.equal(payload.forwarding_address?.street, '20 New Address');
+  assert.equal(payload.landlord_end_of_tenancy_address?.street, '300 End Street');
 });
 
 test('workflow inspection updates omit backend-protected fields', () => {

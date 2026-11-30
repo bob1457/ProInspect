@@ -96,6 +96,14 @@ function ConditionPage({ page, categoryIds, rooms, scope, report }: {
   return (
     <PageFrame page={page}>
       <table className="rtb-condition-table">
+        <colgroup>
+          <col />
+          <col />
+          <col />
+          <col />
+          <col />
+          <col />
+        </colgroup>
         <thead>
           <tr>
             <th colSpan={2} rowSpan={2}><ConditionLegend /></th>
@@ -208,33 +216,34 @@ export default function RTB27Report({ inspection, report, scope }: RTB27ReportPr
       <PageFrame page={7}>
         <div className="rtb-instructions">
           <h2>INSTRUCTIONS FOR COMPLETING RENTAL UNIT CONDITION REPORT</h2>
-          <p>The landlord and tenant or their representatives are to view the condition of the rental unit together and record the condition of the rental unit at move-in and move-out. If this form is not used, the parties must ensure their form complies with the Residential Tenancy Regulation, Part 3, sections 19 and 20.</p>
+          <p>The landlord and tenant (or their representatives) should inspect the unit together and complete one report for both inspections. Record what is observed, not what is expected. If either party completes improvements, record them in a new report or an addendum signed by both parties. Any alternate form must meet Part 3 of the Residential Tenancy Regulation.</p>
           <h3>At the Start of the Tenancy</h3>
-          <ol>
-            <li>Boxes A–D: Enter the legal landlord and tenant names, landlord service address, and complete rental-unit address.</li>
-            <li>Boxes E–F: Enter the possession date and the date the move-in inspection is conducted.</li>
-            <li>Box I: Enter the tenant's representative, if someone other than the tenant conducts the inspection.</li>
-            <li>Boxes J–V: Record the condition at the beginning of tenancy using one repair/damage code and, when needed, one cleanliness code. Add comments that describe the condition.</li>
-            <li>Box W: Record the number of keys and controls issued at the start of tenancy.</li>
-            <li>Box X: List repairs required at the start of tenancy.</li>
-            <li>Box Y: The tenant indicates agreement or disagreement and provides reasons where applicable.</li>
-            <li>Boxes 3–4: The landlord and tenant or tenant's agent sign on move-in.</li>
-            <li>Provide the tenant with a signed copy immediately where possible, and no later than seven days after the inspection.</li>
-          </ol>
+          <ul>
+            <li><strong>A–D — Names and addresses:</strong> Enter each landlord's and tenant's legal name, the landlord's address for service, and the rental unit's full address, including unit and postal code where applicable.</li>
+            <li><strong>E–F — Dates:</strong> Record the possession date and the date the move-in inspection takes place.</li>
+            <li><strong>I — Tenant's agent:</strong> Identify the tenant's representative if the tenant is not conducting the inspection personally.</li>
+            <li><strong>J–V — Condition:</strong> Walk through each listed area together. Use the comment and code columns for each item: mark good when both repair and cleanliness are good; otherwise record one repair code and any applicable dirty or stained code. Describe damage, wear, dirt, or stains in the comments. Use blank lines for unlisted items, and note disagreements in the comments.</li>
+            <li><strong>W — Keys and controls:</strong> Record the type and number issued to the tenant at move-in.</li>
+            <li><strong>X — Repairs:</strong> List work that remains to be completed at the start of the tenancy.</li>
+            <li><strong>Y — Tenant's statement:</strong> The tenant records agreement or disagreement, describes disputed items and their view of the condition, then signs and dates the statement.</li>
+            <li><strong>3–4 — Signatures:</strong> The landlord and tenant (or tenant's agent) sign and date to confirm the move-in inspection is complete.</li>
+          </ul>
+          <p>Give the tenant a copy of the signed move-in report as soon as possible and within 7 days of the inspection.</p>
           <h3>At the End of the Tenancy</h3>
-          <ol start={10}>
-            <li>Boxes G–H: Enter the move-out date and move-out inspection date.</li>
-            <li>Box I: Enter the tenant's representative for move-out, if applicable.</li>
-            <li>Boxes J–V: Record the end-of-tenancy condition using the same code and comment procedure.</li>
-            <li>Box W: Record keys and controls returned by the tenant.</li>
-            <li>Box Z: List damage for which the tenant is responsible.</li>
-            <li>Box 1: The tenant indicates agreement or disagreement and explains any disagreement.</li>
-            <li>Box 2: Record any authorized deductions from security or pet damage deposits.</li>
-            <li>Boxes 3–4: The landlord and tenant or tenant's agent sign on move-out.</li>
-            <li>Boxes 5–6: Enter the tenant's forwarding address and the landlord's current mailing address.</li>
-            <li>Provide a signed copy within 15 days after the later of the inspection date and receipt of the tenant's written forwarding address.</li>
-          </ol>
-          <p><strong>Condition-code example:</strong> If a ceiling has three small clean holes, enter D and describe “3 small holes.” If it is also dirty, add DT.</p>
+          <ul>
+            <li><strong>G–H — Dates:</strong> Record the move-out date and the date of the move-out inspection.</li>
+            <li><strong>I — Tenant's agent:</strong> Identify the tenant's representative for the move-out inspection, if applicable.</li>
+            <li><strong>J–V — Condition:</strong> Revisit the same items and record their end-of-tenancy condition using codes and clear comments.</li>
+            <li><strong>W — Keys and controls:</strong> Record what the tenant returned.</li>
+            <li><strong>Z — Damage:</strong> Describe damage for which the tenant may be responsible.</li>
+            <li><strong>1 — Tenant's statement:</strong> Record agreement or disagreement, identify disputed items and the tenant's view of their condition, then sign and date.</li>
+            <li><strong>2 — Deposits:</strong> If the tenant authorizes deductions, list each amount and reason. An agent may agree only with the tenant's authorization.</li>
+            <li><strong>3–4 — Signatures:</strong> The landlord and tenant (or tenant's agent) sign and date to confirm the move-out inspection is complete.</li>
+            <li><strong>5–6 — Addresses:</strong> Record the tenant's forwarding address (including an email provided for service) and the landlord's name and current mailing address.</li>
+          </ul>
+          <p>Give the tenant a copy of the signed move-out report within 15 days after the later of the inspection date and the date the landlord receives the tenant's written forwarding address.</p>
+          <h3>Condition codes</h3>
+          <p>Use one code to describe the item's repair condition: ✓ good, D damaged, F fair, S scratched, P poor, B broken, or M missing. Add DT for dirty or ST for stained when relevant. For example, note both the damage code and DT if an item is damaged and dirty, and describe the observed condition in the comments.</p>
           <p className="rtb-information">For current legal guidance and official forms, visit www.gov.bc.ca/landlordtenant or contact the Residential Tenancy Branch.</p>
         </div>
       </PageFrame>

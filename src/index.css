@@ -511,8 +511,13 @@ html.dark, .dark {
   .rtb-running-heading {
     display: grid !important;
     grid-template-columns: 1fr auto !important;
-    padding-bottom: 3mm !important;
+    align-items: start !important;
+    min-height: 8mm !important;
+    margin-bottom: 2mm !important;
+    padding-bottom: 1.5mm !important;
+    border-bottom: .25mm solid #252525 !important;
     font-size: 9pt !important;
+    line-height: 1.15 !important;
   }
 
   .rtb-page-content,
@@ -627,8 +632,19 @@ html.dark, .dark {
     width: 100% !important;
     border-collapse: collapse !important;
     table-layout: fixed !important;
-    font-size: 7.5pt !important;
+    font-size: 7pt !important;
   }
+
+  .rtb-condition-table {
+    margin-top: 1mm !important;
+  }
+
+  .rtb-condition-table col:nth-child(1) { width: 16% !important; }
+  .rtb-condition-table col:nth-child(2) { width: 22% !important; }
+  .rtb-condition-table col:nth-child(3) { width: 25% !important; }
+  .rtb-condition-table col:nth-child(4) { width: 7% !important; }
+  .rtb-condition-table col:nth-child(5) { width: 23% !important; }
+  .rtb-condition-table col:nth-child(6) { width: 7% !important; }
 
   .rtb-condition-table thead {
     display: table-header-group !important;
@@ -639,29 +655,23 @@ html.dark, .dark {
   .rtb-key-table th,
   .rtb-key-table td {
     border: .25mm solid #242424 !important;
-    padding: .45mm .8mm !important;
-    height: 5.2mm !important;
-    line-height: 1.05 !important;
+    padding: .8mm !important;
+    height: auto !important;
+    line-height: 1.1 !important;
     vertical-align: top !important;
-    overflow-wrap: anywhere !important;
+    overflow-wrap: break-word !important;
   }
 
   .rtb-condition-table thead th {
     height: 9mm !important;
     text-align: center !important;
     vertical-align: middle !important;
-    font-size: 9pt !important;
+    font-size: 8pt !important;
   }
 
-  .rtb-condition-table th:nth-child(1) { width: 17% !important; }
-  .rtb-condition-table th:nth-child(2) { width: 17% !important; }
-  .rtb-condition-table th:nth-child(3),
-  .rtb-condition-table th:nth-child(5) { width: 23% !important; }
-  .rtb-condition-table th:nth-child(4),
-  .rtb-condition-table th:nth-child(6) { width: 8% !important; }
-
-  .rtb-room-group {
+  .rtb-room-group tr {
     break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
   .rtb-room-group th {
@@ -679,6 +689,7 @@ html.dark, .dark {
     grid-template-columns: 1fr 1fr !important;
     text-align: left !important;
     font-size: 7pt !important;
+    line-height: 1 !important;
   }
 
   .rtb-condition-legend strong {

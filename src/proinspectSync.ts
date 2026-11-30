@@ -93,6 +93,36 @@ function mapAddressToApi(a: ConditionReportAddress): api.ApiAddress {
   };
 }
 
+function mapSnapshotAddressToFrontend(
+  value?: Record<string, unknown> | string,
+  fallbackAddress = '',
+): ConditionReportAddress {
+  if (typeof value === 'string') {
+    return { ...mapAddressToFrontend(), street: value };
+  }
+  const address = value || {};
+  const part = (...keys: string[]) => {
+    for (const key of keys) {
+      const item = address[key];
+      if (typeof item === 'string' && item.trim()) return item.trim();
+    }
+    return '';
+  };
+  const street = part('street') || [
+    part('street_number', 'streetNumber'),
+    part('street_name', 'streetName'),
+  ].filter(Boolean).join(' ') || part('address') || fallbackAddress;
+  return {
+    ...mapAddressToFrontend(),
+    unit: part('unit', 'unit_number', 'unitNumber'),
+    street,
+    city: part('city'),
+    province: part('province'),
+    postalCode: part('postal_code', 'postalCode'),
+    email: part('email'),
+  };
+}
+
 export interface ReferenceMaps {
   properties: Map<string, api.ApiProperty>;
   tenants: Map<string, { full_name: string }>;
@@ -193,9 +223,16 @@ export function apiInspectionToItem(insp: api.ApiInspection, refs: ReferenceMaps
   const report: ConditionReport = {
     phase,
     landlordNames: landlordName ? [landlordName] : [],
-    landlordAddress: mapAddressToFrontend(insp.landlord_end_of_tenancy_address),
+    landlordAddress: insp.landlord_service_address
+      ? mapAddressToFrontend(insp.landlord_service_address)
+      : mapSnapshotAddressToFrontend(insp.context?.landlord_service_address),
     tenantNames: tenantName ? [tenantName] : [],
-    unitAddress: mapAddressToFrontend(insp.forwarding_address),
+    unitAddress: insp.rental_unit_address
+      ? mapAddressToFrontend(insp.rental_unit_address)
+      : mapSnapshotAddressToFrontend(
+        contextProperty?.rental_unit_address,
+        contextProperty?.address || '',
+      ),
     dates: {
       possessionDate: insp.dates.possession_date || undefined,
       moveInInspectionDate: insp.dates.move_in_inspection_date || undefined,
@@ -331,8 +368,10 @@ export function itemToApiPayload(item: InspectionItem): api.ApiInspectionCreateP
       tenant_move_out: cr.signatures.tenantMoveOut || null,
       landlord_move_out: cr.signatures.landlordMoveOut || null,
     };
-    if (cr.unitAddress?.street) payload.forwarding_address = mapAddressToApi(cr.unitAddress);
-    if (cr.landlordEndOfTenancyAddress?.street) payload.landlord_end_of_tenancy_address = mapAddressToApi(cr.landlordEndOfTenancyAddress);
+    payload.rental_unit_address = mapAddressToApi(cr.unitAddress);
+    payload.landlord_service_address = mapAddressToApi(cr.landlordAddress);
+    payload.forwarding_address = mapAddressToApi(cr.forwardingAddress);
+    payload.landlord_end_of_tenancy_address = mapAddressToApi(cr.landlordEndOfTenancyAddress);
   } else if (item.roomConditions) {
     payload.rooms = mapRoomsToApi(item.roomConditions, true);
   }

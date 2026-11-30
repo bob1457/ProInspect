@@ -24,19 +24,19 @@ export const getStandardRooms = (): InspectedRoom[] =>
 // Each room section is lettered (J-V) with its own checklist of items, each
 // item tracking a condition independently for the move-in AND move-out passes.
 export const RTB27_ROOM_TEMPLATE: { id: string; name: string; items: string[] }[] = [
-  { id: 'J', name: 'Entry', items: ['Walls and Trim', 'Ceilings', 'Closets', 'Lighting Fixtures', 'Windows, Coverings & Screens', 'Electrical Outlets', 'Floor / Carpets'] },
-  { id: 'K', name: 'Kitchen', items: ['Walls and Trim', 'Ceilings', 'Cupboards / Drawers', 'Counter Tops', 'Sink & Plumbing', 'Stove / Oven', 'Refrigerator', 'Dishwasher', 'Flooring', 'Lighting Fixtures', 'Windows, Coverings & Screens', 'Electrical Outlets'] },
-  { id: 'L', name: 'Living Room', items: ['Walls and Trim', 'Ceilings', 'Closets', 'Lighting Fixtures', 'Windows, Coverings & Screens', 'Electrical Outlets', 'Floor / Carpets', 'Fireplace'] },
-  { id: 'M', name: 'Dining Room', items: ['Walls and Trim', 'Ceilings', 'Lighting Fixtures', 'Windows, Coverings & Screens', 'Electrical Outlets', 'Floor / Carpets'] },
-  { id: 'N', name: 'Stairwell and Hall', items: ['Walls and Trim', 'Ceilings', 'Handrails', 'Lighting Fixtures', 'Floor / Carpets', 'Smoke Detector'] },
-  { id: 'O', name: 'Main Bathroom', items: ['Walls and Trim', 'Ceilings', 'Sink & Vanity', 'Toilet', 'Tub / Shower', 'Exhaust Fan', 'Lighting Fixtures', 'Flooring', 'Electrical Outlets'] },
-  { id: 'P', name: 'Master Bedroom (1)', items: ['Walls and Trim', 'Ceilings', 'Closets', 'Lighting Fixtures', 'Windows, Coverings & Screens', 'Electrical Outlets', 'Floor / Carpets'] },
-  { id: 'Q', name: 'Bedroom (2)', items: ['Walls and Trim', 'Ceilings', 'Closets', 'Lighting Fixtures', 'Windows, Coverings & Screens', 'Electrical Outlets', 'Floor / Carpets'] },
-  { id: 'R', name: 'Exterior', items: ['Siding / Paint', 'Windows / Screens', 'Doors / Locks', 'Deck / Patio', 'Yard / Landscaping', 'Fencing', 'Exterior Lighting'] },
-  { id: 'S', name: 'Utility Room', items: ['Washer', 'Dryer', 'Sink', 'Shelving', 'Lighting Fixtures', 'Electrical Outlets'] },
-  { id: 'T', name: 'Garage or Parking Area', items: ['Door / Opener', 'Walls', 'Floor', 'Lighting Fixtures', 'Electrical Outlets'] },
-  { id: 'U', name: 'Basement', items: ['Walls and Trim', 'Ceilings', 'Floor', 'Lighting Fixtures', 'Electrical Outlets', 'Sump Pump / Drainage'] },
-  { id: 'V', name: 'Storage', items: ['Shelving', 'Walls', 'Floor', 'Lighting Fixtures', 'Door / Lock'] },
+  { id: 'J', name: 'Entry', items: ['Walls and Trim', 'Ceilings', 'Closets', 'Lighting Fixtures/Ceiling fan/Bulbs', 'Windows/Coverings/Screens', 'Electrical Outlets', 'Floor carpets'] },
+  { id: 'K', name: 'Kitchen', items: ['Ceiling', 'Walls and trim', 'Floor/Carpet', 'Countertop', 'Cabinets and Doors', 'Stove/Stove Top', 'Oven', 'Exhaust Hood and Fan', 'Taps, Sink and Stoppers', 'Refrigerator', 'Crisper/Shelves', 'Freezer', 'Door/Exterior', 'Closet(s)', 'Dishwasher', 'Lighting Fixtures/Bulbs', 'Windows/Coverings/Screens', 'Electrical Outlets'] },
+  { id: 'L', name: 'Living Room', items: ['Ceiling', 'Walls and Trim', 'Floor/Carpet', 'Air Conditioner/Cover', 'Fireplace', 'TV Cable/Adaptor', 'Closet(s)', 'Lighting Fixtures/Ceiling Fans/Bulbs', 'Window/Coverings/Screens', 'Electrical Outlets'] },
+  { id: 'M', name: 'Dining Room', items: ['Walls and Trim', 'Ceilings', 'Floor/Carpets', 'Lighting Fixtures/Ceiling fan/Bulbs', 'Windows/Coverings/Screens', 'Electrical Outlets'] },
+  { id: 'N', name: 'Stairwell and Hall', items: ['Treads and Landings', 'Railing/Bannister', 'Walls and trim', 'Ceilings', 'Closets', 'Lighting Fixtures/Bulbs', 'Windows/Coverings/Screens', 'Electrical Outlets'] },
+  { id: 'O', name: 'Main Bathroom', items: ['Ceiling', 'Walls and Trim', 'Floor/Carpet', 'Cabinets and Mirror', 'Tub/Shower/Taps/Stopper', 'Sink/Stopper/Taps', 'Toilet', 'Door', 'Lighting Fixtures/Ceiling Fans/Bulbs', 'Window/Coverings/Screens', 'Electrical Outlets'] },
+  { id: 'P', name: 'Master Bedroom (1)', items: ['Ceiling', 'Walls and Trim', 'Floor/Carpet', 'Closet(s)', 'Doors', 'Lighting Fixtures/Ceiling Fans/Bulbs', 'Window/Coverings/Screens', 'Electrical Outlets'] },
+  { id: 'Q', name: 'Bedroom (2)', items: ['Walls and Trim', 'Ceilings', 'Floor/Carpets', 'Closet(s)', 'Door', 'Lighting Fixtures/Ceiling fan/Bulbs', 'Windows/Coverings/Screens', 'Electrical Outlets'] },
+  { id: 'R', name: 'Exterior', items: ['Front and Rear Entrances', 'Patio/Balcony Doors', 'Garbage Containers', 'Glass and Frames', 'Stucco and/or siding', 'Lighting Fixtures/Bulbs', 'Grounds and Walks', 'Electrical Outlets'] },
+  { id: 'S', name: 'Utility Room', items: ['Washer/Dryer', 'Electrical Outlets'] },
+  { id: 'T', name: 'Garage or Parking Area', items: ['Electrical Outlets'] },
+  { id: 'U', name: 'Basement', items: ['Stair and Stairwell', 'Walls and Floor/Carpet', 'Furnace, Water Heater, Plumbing', 'Windows/Coverings/Screens', 'Lighting Fixtures/Bulbs', 'Electrical outlets'] },
+  { id: 'V', name: 'Storage', items: ['Additional items'] },
 ];
 
 export const getConditionReportRooms = (): ConditionReportRoom[] =>

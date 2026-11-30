@@ -223,6 +223,7 @@ export interface ApiInspection {
     property: {
       property_id: string;
       address: string;
+      rental_unit_address?: Record<string, unknown>;
       property_type?: string | null;
       bedrooms?: number | null;
       bathrooms?: number | null;
@@ -233,6 +234,7 @@ export interface ApiInspection {
     };
     tenants: Array<{ legal_name: string }>;
     landlords: Array<{ legal_name: string }>;
+    landlord_service_address?: Record<string, unknown>;
   } | null;
   schedule?: {
     scheduled_for?: string | null;
@@ -246,6 +248,8 @@ export interface ApiInspection {
   resume_room_id?: string | null;
   dates: ApiDates;
   participants: ApiParticipants;
+  rental_unit_address?: ApiAddress | null;
+  landlord_service_address?: ApiAddress | null;
   move_in_notes: string;
   move_out_notes: string;
   rooms: ApiRoom[];
@@ -318,6 +322,8 @@ export interface ApiInspectionCreatePayload {
   resume_room_id?: string | null;
   dates?: ApiDates;
   participants?: ApiParticipants;
+  rental_unit_address?: ApiAddress | null;
+  landlord_service_address?: ApiAddress | null;
   move_in_notes?: string;
   move_out_notes?: string;
   rooms?: ApiRoom[];
