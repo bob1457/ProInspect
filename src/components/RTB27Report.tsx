@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { withDefaultKeyControls } from '../data';
-import { ConditionReport, ConditionReportAddress, ConditionReportRoom, InspectionItem } from '../types';
+import { ConditionReport, ConditionReportAddress, ConditionReportRoom, ConditionReportSignerDetails, InspectionItem } from '../types';
+import { isConditionReportSignedForScope } from '../conditionReportSignature';
 
 export type RTB27ReportScope = 'MOVE_IN' | 'FULL';
 
@@ -38,9 +39,10 @@ function AddressCells({ address }: { address: ConditionReportAddress }) {
   );
 }
 
-function PageFrame({ page, children }: { page: number; children: React.ReactNode }) {
+function PageFrame({ page, totalPages, draft, children }: { page: number; totalPages: number; draft: boolean; children: React.ReactNode }) {
   return (
     <section className="rtb-page">
+      {draft && <div className="rtb-draft-marker">UNSIGNED DRAFT — NOT A COMPLETED REPORT</div>}
       {page === 1 ? (
         <div className="rtb-cover-heading">
           <div className="rtb-bc-wordmark">BRITISH<br /><span>COLUMBIA</span></div>
@@ -50,7 +52,7 @@ function PageFrame({ page, children }: { page: number; children: React.ReactNode
         <div className="rtb-running-heading"><span>Residential Tenancy Branch</span><strong>#RTB-27</strong></div>
       )}
       <div className="rtb-page-content">{children}</div>
-      <footer><div /><strong>Residential Tenancy Branch</strong><span>#RTB-27</span><em>Page {page} of 7</em></footer>
+      <footer><div /><strong>Residential Tenancy Branch</strong><span>#RTB-27</span><em>Page {page} of {totalPages}</em></footer>
     </section>
   );
 }
@@ -76,10 +78,10 @@ function RoomRows({ room, scope }: { room: ConditionReportRoom; scope: RTB27Repo
         <tr key={`${room.id}-${item.label}`}>
           {index === 0 && <th rowSpan={room.items.length}>{room.categoryId}. {room.name}</th>}
           <td>{item.label}</td>
-          <td>{item.moveIn.comment}</td>
-          <td className="rtb-code">{displayCode(item.moveIn.code)}</td>
-          <td>{scope === 'FULL' ? item.moveOut.comment : ''}</td>
-          <td className="rtb-code">{scope === 'FULL' ? displayCode(item.moveOut.code) : ''}</td>
+          <td>{room.moveInSkipped ? index === 0 ? 'Not applicable — area not present at property' : '' : item.moveIn.comment}</td>
+          <td className="rtb-code">{room.moveInSkipped ? 'N/A' : displayCode(item.moveIn.code)}</td>
+          <td>{scope === 'FULL' ? room.moveOutSkipped ? index === 0 ? 'Not applicable — area not present at property' : '' : item.moveOut.comment : ''}</td>
+          <td className="rtb-code">{scope === 'FULL' ? room.moveOutSkipped ? 'N/A' : displayCode(item.moveOut.code) : ''}</td>
         </tr>
       ))}
     </tbody>
@@ -113,15 +115,17 @@ function KeyControlsTable({ report, scope }: { report: ConditionReport; scope: R
   );
 }
 
-function ConditionPage({ page, categoryIds, rooms, scope }: {
+function ConditionPage({ page, totalPages, draft, categoryIds, rooms, scope }: {
   page: number;
+  totalPages: number;
+  draft: boolean;
   categoryIds: string[];
   rooms: ConditionReportRoom[];
   scope: RTB27ReportScope;
 }) {
   const pageRooms = categoryIds.flatMap(categoryId => rooms.filter(room => room.categoryId === categoryId));
   return (
-    <PageFrame page={page}>
+    <PageFrame page={page} totalPages={totalPages} draft={draft}>
       <table className="rtb-condition-table">
         <colgroup>
           <col />
@@ -149,6 +153,30 @@ function Choice({ checked, label }: { checked: boolean; label: string }) {
   return <span className="rtb-choice"><b>{checked ? '✓' : ''}</b>{label}</span>;
 }
 
+function SignatureMark({ value, details }: { value?: string; details?: ConditionReportSignerDetails }) {
+  if (!value) return <span className="rtb-signature-missing">Not signed</span>;
+  const capacity = details?.capacity === 'property_manager'
+    ? 'Authorized property manager'
+    : details?.capacity === 'landlord'
+      ? 'Landlord'
+      : details?.capacity === 'tenant'
+        ? 'Tenant'
+        : '';
+  return (
+    <div className="rtb-signature-mark">
+      {value.startsWith('data:image/')
+        ? <img src={value} alt="Electronic signature" />
+        : <span className="rtb-signature-text">{value}</span>}
+      {details && (
+        <div className="rtb-signature-metadata">
+          <strong>{details.signerName}</strong>{capacity ? ` — ${capacity}` : ''}
+          <span>Signed {formatDate(details.signedAt)}{details.signedAt.includes('T') ? ` ${new Date(details.signedAt).toLocaleTimeString()}` : ''}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function RTB27Report({ inspection, report, scope }: RTB27ReportProps) {
   useEffect(() => {
     document.body.classList.add('rtb27-printing');
@@ -161,10 +189,15 @@ export default function RTB27Report({ inspection, report, scope }: RTB27ReportPr
   const landlordNames = report.landlordNames.length ? report.landlordNames : [''];
   const tenantNames = report.tenantNames.length ? report.tenantNames : [''];
   const deductions = report.agreements.depositDeductions;
+  const draft = !isConditionReportSignedForScope(report, scope);
+  const includedAddenda = (report.addenda || []).filter(addendum =>
+    scope === 'FULL' || addendum.phase === 'move_in'
+  );
+  const totalPages = 7 + includedAddenda.length;
 
   return createPortal(
     <div id="rtb27-print-report" aria-hidden="true">
-      <PageFrame page={1}>
+      <PageFrame page={1} totalPages={totalPages} draft={draft}>
         <FormSection title="A. Legal name of landlord(s):">
           <div className="rtb-name-lines">{landlordNames.map((name, index) => <div key={index}><small>legal name (or business name)</small><span>{name}</span></div>)}</div>
         </FormSection>
@@ -186,10 +219,10 @@ export default function RTB27Report({ inspection, report, scope }: RTB27ReportPr
       </PageFrame>
 
       {CATEGORY_PAGES.map((categoryIds, index) => (
-        <ConditionPage key={index} page={index + 2} categoryIds={categoryIds} rooms={report.rooms} scope={scope} />
+        <ConditionPage key={index} page={index + 2} totalPages={totalPages} draft={draft} categoryIds={categoryIds} rooms={report.rooms} scope={scope} />
       ))}
 
-      <PageFrame page={5}>
+      <PageFrame page={5} totalPages={totalPages} draft={draft}>
         <KeyControlsTable report={report} scope={scope} />
         <FormSection title="X. Start of Tenancy">
           <h3>List repairs to be completed at the start of the tenancy:</h3>
@@ -217,7 +250,7 @@ export default function RTB27Report({ inspection, report, scope }: RTB27ReportPr
         </FormSection>
       </PageFrame>
 
-      <PageFrame page={6}>
+      <PageFrame page={6} totalPages={totalPages} draft={draft}>
         <FormSection title="1. End-of-tenancy tenant statement">
           <p>I, <strong>{scope === 'FULL' ? tenantNames.join(', ') : ''}</strong></p>
           <Choice checked={scope === 'FULL' && report.agreements.tenantMoveOutAgree === true} label="Agree that this report fairly represents the condition of the rental unit" />
@@ -230,10 +263,10 @@ export default function RTB27Report({ inspection, report, scope }: RTB27ReportPr
           <div className="rtb-writing-area small">{scope === 'FULL' && deductions.items.map((item, index) => <p key={index}>{item.reason}: {money(item.amount)}</p>)}</div>
         </FormSection>
         <div className="rtb-signature-grid">
-          <div><small>3. Landlord's signature (on move-in)</small>{report.signatures.landlordMoveIn}</div>
-          <div><small>Landlord's signature (on move-out)</small>{scope === 'FULL' ? report.signatures.landlordMoveOut : ''}</div>
-          <div><small>4. Tenant's signature (on move-in)</small>{report.signatures.tenantMoveIn}</div>
-          <div><small>Tenant's signature (on move-out)</small>{scope === 'FULL' ? report.signatures.tenantMoveOut : ''}</div>
+          <div><small>3. Landlord's signature (on move-in)</small><SignatureMark value={report.signatures.landlordMoveIn} details={report.signatures.landlordMoveInDetails} /></div>
+          <div><small>Landlord's signature (on move-out)</small>{scope === 'FULL' ? <SignatureMark value={report.signatures.landlordMoveOut} details={report.signatures.landlordMoveOutDetails} /> : null}</div>
+          <div><small>4. Tenant's signature (on move-in)</small><SignatureMark value={report.signatures.tenantMoveIn} details={report.signatures.tenantMoveInDetails} /></div>
+          <div><small>Tenant's signature (on move-out)</small>{scope === 'FULL' ? <SignatureMark value={report.signatures.tenantMoveOut} details={report.signatures.tenantMoveOutDetails} /> : null}</div>
         </div>
         <FormSection title="5. Tenant's forwarding address:"><AddressCells address={scope === 'FULL' ? report.forwardingAddress : { firstName: '', lastName: '', unit: '', street: '', city: '', province: '', postalCode: '', email: '' }} /><div className="rtb-email">Email address for service: {scope === 'FULL' ? report.forwardingAddress.email : ''}</div></FormSection>
         <FormSection title="6. Landlord's name and address at the end of the tenancy:">
@@ -242,7 +275,7 @@ export default function RTB27Report({ inspection, report, scope }: RTB27ReportPr
         </FormSection>
       </PageFrame>
 
-      <PageFrame page={7}>
+      <PageFrame page={7} totalPages={totalPages} draft={draft}>
         <div className="rtb-instructions">
           <h2>INSTRUCTIONS FOR COMPLETING RENTAL UNIT CONDITION REPORT</h2>
           <p>The landlord and tenant (or their representatives) should inspect the unit together and complete one report for both inspections. Record what is observed, not what is expected. If either party completes improvements, record them in a new report or an addendum signed by both parties. Any alternate form must meet Part 3 of the Residential Tenancy Regulation.</p>
@@ -276,6 +309,19 @@ export default function RTB27Report({ inspection, report, scope }: RTB27ReportPr
           <p className="rtb-information">For current legal guidance and official forms, visit www.gov.bc.ca/landlordtenant or contact the Residential Tenancy Branch.</p>
         </div>
       </PageFrame>
+      {includedAddenda.map((addendum, index) => (
+        <PageFrame key={addendum.id} page={index + 8} totalPages={totalPages} draft={draft}>
+          <FormSection title={`Signed Addendum ${addendum.revision} — correction to ${addendum.phase === 'move_in' ? 'Move-In' : 'Move-Out'}`}>
+            <p>This jointly signed addendum supplements the original RTB-27 report. The signed report itself has not been changed.</p>
+            <div className="rtb-addendum-description">{addendum.description}</div>
+            <div className="rtb-signature-grid">
+              <div><small>Tenant</small><SignatureMark value={addendum.tenantSignature} details={addendum.tenantDetails} /></div>
+              <div><small>Landlord / property manager</small><SignatureMark value={addendum.landlordSignature} details={addendum.landlordDetails} /></div>
+            </div>
+            <p className="rtb-addendum-created">Addendum recorded {formatDate(addendum.createdAt)}</p>
+          </FormSection>
+        </PageFrame>
+      ))}
     </div>,
     portalTarget,
   );

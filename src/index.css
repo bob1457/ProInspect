@@ -481,6 +481,19 @@ html.dark, .dark {
     break-before: page !important;
   }
 
+  .rtb-draft-marker {
+    position: absolute !important;
+    top: 0 !important;
+    right: 0 !important;
+    z-index: 5 !important;
+    padding: 1mm 2mm !important;
+    border: .3mm solid #a16207 !important;
+    background: #fef9c3 !important;
+    color: #854d0e !important;
+    font-size: 7pt !important;
+    font-weight: 800 !important;
+  }
+
   .rtb-cover-heading {
     display: grid !important;
     grid-template-columns: 1fr 1fr !important;
@@ -789,6 +802,46 @@ html.dark, .dark {
 
   .rtb-signature-grid > div:nth-child(even) {
     border-right: 0 !important;
+  }
+
+  .rtb-signature-mark {
+    min-height: 10mm !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: flex-end !important;
+    gap: .5mm !important;
+  }
+
+  .rtb-signature-mark img {
+    max-width: 42mm !important;
+    max-height: 10mm !important;
+    object-fit: contain !important;
+    object-position: left bottom !important;
+  }
+
+  .rtb-signature-text,
+  .rtb-signature-metadata,
+  .rtb-signature-missing {
+    font-size: 7pt !important;
+    line-height: 1.15 !important;
+  }
+
+  .rtb-signature-metadata span {
+    display: block !important;
+    font-size: 6.5pt !important;
+  }
+
+  .rtb-addendum-description {
+    min-height: 40mm !important;
+    border: .25mm solid #333 !important;
+    margin: 3mm !important;
+    padding: 3mm !important;
+    white-space: pre-wrap !important;
+  }
+
+  .rtb-addendum-created {
+    padding: 2mm !important;
+    font-size: 7pt !important;
   }
 
   .rtb-instructions {

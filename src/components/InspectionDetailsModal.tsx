@@ -6,17 +6,19 @@ import {
   Camera, Upload, Image, Eye, Copy, Volume2, Edit2, Check, FileText, ArrowRight,
   Download, Mail, ChevronDown, ChevronUp
 } from 'lucide-react';
-import { InspectionItem, InspectedRoom, ConditionReport, ConditionReportRoom, ConditionReportPhase, ConditionReportSignatures, ConditionReportDates } from '../types';
+import { InspectionItem, InspectedRoom, ConditionReport, ConditionReportAddendum, ConditionReportRoom, ConditionReportPhase, ConditionReportSignatures, ConditionReportDates } from '../types';
 import RTB27DetailsForm from './RTB27DetailsForm';
 import RTB27Report, { RTB27ReportScope } from './RTB27Report';
 import SignaturePad from './SignaturePad';
-import { emailReport } from '../api';
+import { createReportAddendum, emailReport } from '../api';
+import { isConditionReportSignedForScope } from '../conditionReportSignature';
 
 interface InspectionDetailsModalProps {
   inspection: InspectionItem;
   onClose: () => void;
-  onSave: (id: string, updatedFields: Partial<InspectionItem>) => void;
+  onSave: (id: string, updatedFields: Partial<InspectionItem>) => Promise<boolean>;
   onOpenPropertyDashboard: (id: string, updatedFields: Partial<InspectionItem>) => void;
+  onAddendumCreated: (id: string, addendum: ConditionReportAddendum) => void;
   onTriggerToast: (message: string) => void;
 }
 
@@ -25,6 +27,7 @@ export default function InspectionDetailsModal({
   onClose,
   onSave,
   onOpenPropertyDashboard,
+  onAddendumCreated,
   onTriggerToast
 }: InspectionDetailsModalProps) {
   const [status, setStatus] = useState<'NEW' | 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'SIGNED'>(inspection.status);
@@ -87,12 +90,30 @@ export default function InspectionDetailsModal({
   const [landlordSignName, setLandlordSignName] = useState('');
   const [tenantSignData, setTenantSignData] = useState<string | undefined>(undefined);
   const [landlordSignData, setLandlordSignData] = useState<string | undefined>(undefined);
+  const [tenantSignConsent, setTenantSignConsent] = useState(false);
+  const [landlordSignConsent, setLandlordSignConsent] = useState(false);
+  const [landlordCapacity, setLandlordCapacity] = useState<'landlord' | 'property_manager'>('landlord');
+  const [savingSignature, setSavingSignature] = useState(false);
+  const [savingRoomProgress, setSavingRoomProgress] = useState(false);
+  const [addenda, setAddenda] = useState<ConditionReportAddendum[]>(inspection.conditionReport?.addenda || []);
+  const [addendumFormOpen, setAddendumFormOpen] = useState(false);
+  const [addendumPhase, setAddendumPhase] = useState<'move_in' | 'move_out'>('move_in');
+  const [addendumDescription, setAddendumDescription] = useState('');
+  const [addendumTenantName, setAddendumTenantName] = useState('');
+  const [addendumLandlordName, setAddendumLandlordName] = useState('');
+  const [addendumTenantSignature, setAddendumTenantSignature] = useState<string | undefined>();
+  const [addendumLandlordSignature, setAddendumLandlordSignature] = useState<string | undefined>();
+  const [addendumTenantConsent, setAddendumTenantConsent] = useState(false);
+  const [addendumLandlordConsent, setAddendumLandlordConsent] = useState(false);
+  const [addendumLandlordCapacity, setAddendumLandlordCapacity] = useState<'landlord' | 'property_manager'>('landlord');
+  const [savingAddendum, setSavingAddendum] = useState(false);
   const [showMoveInSummary, setShowMoveInSummary] = useState<boolean>(false);
   const [emailPopoverScope, setEmailPopoverScope] = useState<'MOVE_IN' | 'FULL' | null>(null);
   const [emailRecipients, setEmailRecipients] = useState<string>('');
   const [isSendingReportEmail, setIsSendingReportEmail] = useState<boolean>(false);
   const [printScope, setPrintScope] = useState<RTB27ReportScope | null>(null);
   const [printInspection, setPrintInspection] = useState<InspectionItem | null>(null);
+  const signaturesSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setConditionRooms(inspection.conditionReport?.rooms || []);
@@ -106,6 +127,11 @@ export default function InspectionDetailsModal({
     setLandlordSignName('');
     setTenantSignData(undefined);
     setLandlordSignData(undefined);
+    setTenantSignConsent(false);
+    setLandlordSignConsent(false);
+    setLandlordCapacity('landlord');
+    setAddenda(inspection.conditionReport?.addenda || []);
+    setAddendumFormOpen(false);
   }, [inspection]);
 
   useEffect(() => {
@@ -125,53 +151,229 @@ export default function InspectionDetailsModal({
   const toggleConditionRoom = (roomId: string) => {
     if (phase === 'DONE') return;
     const field = phase === 'MOVE_IN' ? 'moveInCompleted' : 'moveOutCompleted';
-    const updated = conditionRooms.map(r => r.id === roomId ? { ...r, [field]: !r[field] } : r);
+    const skippedField = phase === 'MOVE_IN' ? 'moveInSkipped' : 'moveOutSkipped';
+    const updated = conditionRooms.map(r => r.id === roomId ? {
+      ...r,
+      [field]: !r[field],
+      [skippedField]: false,
+    } : r);
     setConditionRooms(updated);
 
-    const completedCount = updated.filter(r => r[field]).length;
+    const completedCount = updated.filter(r => r[field] || r[skippedField]).length;
     const totalCount = updated.length;
     if (totalCount > 0 && completedCount === totalCount) {
-      onTriggerToast(`🎉 All rooms checked off for ${phase === 'MOVE_IN' ? 'Move-In' : 'Move-Out'}! You can now sign & complete this phase.`);
+      onTriggerToast(`🎉 All sections reviewed for ${phase === 'MOVE_IN' ? 'Move-In' : 'Move-Out'}! You can now sign & complete this phase.`);
     }
   };
 
-  const activeConditionRoomsComplete = conditionRooms.length > 0 && conditionRooms.every(r =>
-    phase === 'MOVE_IN' ? r.moveInCompleted : r.moveOutCompleted
-  );
+  const activeCompletionField = phase === 'MOVE_IN' ? 'moveInCompleted' : 'moveOutCompleted';
+  const activeSkippedField = phase === 'MOVE_IN' ? 'moveInSkipped' : 'moveOutSkipped';
+  const reviewedConditionRoomCount = conditionRooms.filter(room =>
+    room[activeCompletionField] || room[activeSkippedField]
+  ).length;
+  const skippedConditionRoomCount = conditionRooms.filter(room => room[activeSkippedField]).length;
+  const activeConditionRoomsComplete = conditionRooms.length > 0 &&
+    reviewedConditionRoomCount === conditionRooms.length;
 
-  const canSignActivePhase = phase !== 'DONE' && activeConditionRoomsComplete &&
-    (tenantSignData || tenantSignName.trim() !== '') &&
-    (landlordSignData || landlordSignName.trim() !== '');
+  const toggleConditionRoomNotApplicable = async (roomId: string) => {
+    if (phase === 'DONE' || savingRoomProgress || !conditionReportDraft) return;
+    const room = conditionRooms.find(item => item.id === roomId);
+    if (!room) return;
+    const markSkipped = !room[activeSkippedField];
+    const updatedRooms = conditionRooms.map(item => item.id === roomId ? {
+      ...item,
+      [activeCompletionField]: false,
+      [activeSkippedField]: markSkipped,
+    } : item);
+    const updatedReport: ConditionReport = {
+      ...conditionReportDraft,
+      rooms: updatedRooms,
+      phase,
+      signatures,
+      dates,
+      moveInNotes,
+      moveOutNotes,
+    };
 
-  const handleSignPhase = () => {
-    if (!canSignActivePhase) return;
-    const timestamp = new Date().toLocaleString();
-    const isoNow = new Date().toISOString();
-    if (phase === 'MOVE_IN') {
-      setSignatures(prev => ({
-        ...prev,
-        tenantMoveIn: tenantSignData || `${tenantSignName.trim()} (${timestamp})`,
-        landlordMoveIn: landlordSignData || `${landlordSignName.trim()} (${timestamp})`,
-      }));
-      setDates(prev => ({ ...prev, moveInInspectionDate: isoNow }));
-      setPhase('MOVE_OUT');
-      setStatus('SIGNED');
-      onTriggerToast('✍️ Move-In signed! Report is now ready for the Move-Out walkthrough.');
-    } else if (phase === 'MOVE_OUT') {
-      setSignatures(prev => ({
-        ...prev,
-        tenantMoveOut: tenantSignData || `${tenantSignName.trim()} (${timestamp})`,
-        landlordMoveOut: landlordSignData || `${landlordSignName.trim()} (${timestamp})`,
-      }));
-      setDates(prev => ({ ...prev, moveOutInspectionDate: isoNow }));
-      setPhase('DONE');
-      setStatus('COMPLETED');
-      onTriggerToast('✍️ Move-Out signed! Condition report is complete.');
+    setSavingRoomProgress(true);
+    try {
+      const saved = await onSave(inspection.id, { conditionReport: updatedReport });
+      if (!saved) return;
+      setConditionRooms(updatedRooms);
+      setConditionReportDraft(updatedReport);
+      onTriggerToast(markSkipped
+        ? `${room.name} marked not applicable for this phase.`
+        : `${room.name} returned to pending review.`);
+    } finally {
+      setSavingRoomProgress(false);
     }
-    setTenantSignName('');
-    setLandlordSignName('');
-    setTenantSignData(undefined);
-    setLandlordSignData(undefined);
+  };
+
+  const moveInPhase = phase === 'MOVE_IN';
+  const tenantSignature = moveInPhase ? signatures.tenantMoveIn : signatures.tenantMoveOut;
+  const landlordSignature = moveInPhase ? signatures.landlordMoveIn : signatures.landlordMoveOut;
+  const canRecordTenant = phase !== 'DONE' && activeConditionRoomsComplete &&
+    !tenantSignature && !!tenantSignData && !!tenantSignName.trim() && tenantSignConsent;
+  const canRecordLandlord = phase !== 'DONE' && activeConditionRoomsComplete &&
+    !landlordSignature && !!landlordSignData && !!landlordSignName.trim() && landlordSignConsent;
+
+  const handleRecordPhaseSignature = async (role: 'tenant' | 'landlord') => {
+    const canRecord = role === 'tenant' ? canRecordTenant : canRecordLandlord;
+    if (!canRecord || savingSignature || !conditionReportDraft) return;
+
+    const signedAt = new Date().toISOString();
+    const value = role === 'tenant' ? tenantSignData : landlordSignData;
+    const signerName = (role === 'tenant' ? tenantSignName : landlordSignName).trim();
+    const signatureKey = moveInPhase
+      ? role === 'tenant' ? 'tenantMoveIn' : 'landlordMoveIn'
+      : role === 'tenant' ? 'tenantMoveOut' : 'landlordMoveOut';
+    const detailsKey = moveInPhase
+      ? role === 'tenant' ? 'tenantMoveInDetails' : 'landlordMoveInDetails'
+      : role === 'tenant' ? 'tenantMoveOutDetails' : 'landlordMoveOutDetails';
+    const nextSignatures: ConditionReportSignatures = {
+      ...signatures,
+      [signatureKey]: value,
+      [detailsKey]: {
+        signerName,
+        capacity: role === 'tenant' ? 'tenant' : landlordCapacity,
+        signedAt,
+        consented: true,
+      },
+    };
+    const nextTenantSignature = moveInPhase ? nextSignatures.tenantMoveIn : nextSignatures.tenantMoveOut;
+    const nextLandlordSignature = moveInPhase ? nextSignatures.landlordMoveIn : nextSignatures.landlordMoveOut;
+    const phaseComplete = !!nextTenantSignature && !!nextLandlordSignature;
+    const nextPhase: ConditionReportPhase = phaseComplete
+      ? moveInPhase ? 'MOVE_OUT' : 'DONE'
+      : phase;
+    const nextDates: ConditionReportDates = phaseComplete
+      ? moveInPhase
+        ? { ...dates, moveInInspectionDate: dates.moveInInspectionDate || signedAt }
+        : { ...dates, moveOutInspectionDate: dates.moveOutInspectionDate || signedAt }
+      : dates;
+    const updatedReport: ConditionReport = {
+      ...conditionReportDraft,
+      rooms: conditionRooms,
+      phase: nextPhase,
+      signatures: nextSignatures,
+      dates: nextDates,
+      moveInNotes,
+      moveOutNotes,
+    };
+    const nextStatus = phaseComplete
+      ? moveInPhase ? 'SIGNED' : 'COMPLETED'
+      : status === 'NEW' ? 'IN_PROGRESS' : status;
+
+    setSavingSignature(true);
+    try {
+      const saved = await onSave(inspection.id, {
+        status: nextStatus,
+        conditionReport: updatedReport,
+      });
+      if (!saved) return;
+
+      setSignatures(nextSignatures);
+      setDates(nextDates);
+      setConditionReportDraft(updatedReport);
+      setPhase(nextPhase);
+      setStatus(nextStatus);
+      if (role === 'tenant') {
+        setTenantSignName('');
+        setTenantSignData(undefined);
+        setTenantSignConsent(false);
+      } else {
+        setLandlordSignName('');
+        setLandlordSignData(undefined);
+        setLandlordSignConsent(false);
+      }
+
+      if (phaseComplete) {
+        onTriggerToast(moveInPhase
+          ? 'Move-In signatures saved. The same report is ready to continue at Move-Out.'
+          : 'Move-Out signatures saved. The complete RTB-27 report is now signed.');
+      } else {
+        onTriggerToast(`${role === 'tenant' ? 'Tenant' : 'Landlord/property manager'} signature saved. The other party can now sign this report.`);
+      }
+    } catch (error) {
+      onTriggerToast(`Signature could not be saved: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setSavingSignature(false);
+    }
+  };
+
+  const handleCreateAddendum = async () => {
+    if (
+      savingAddendum ||
+      !addendumDescription.trim() ||
+      !addendumTenantName.trim() ||
+      !addendumLandlordName.trim() ||
+      !addendumTenantSignature ||
+      !addendumLandlordSignature ||
+      !addendumTenantConsent ||
+      !addendumLandlordConsent
+    ) return;
+
+    const now = new Date().toISOString();
+    setSavingAddendum(true);
+    try {
+      const saved = await createReportAddendum(inspection.id, {
+        phase: addendumPhase,
+        description: addendumDescription.trim(),
+        tenant_signature: addendumTenantSignature,
+        landlord_signature: addendumLandlordSignature,
+        tenant_details: {
+          signer_name: addendumTenantName.trim(),
+          capacity: 'tenant',
+          signed_at: now,
+          consented: true,
+        },
+        landlord_details: {
+          signer_name: addendumLandlordName.trim(),
+          capacity: addendumLandlordCapacity,
+          signed_at: now,
+          consented: true,
+        },
+      });
+      const addendum: ConditionReportAddendum = {
+        id: saved.id,
+        revision: saved.revision,
+        phase: saved.phase,
+        description: saved.description,
+        tenantSignature: saved.tenant_signature,
+        landlordSignature: saved.landlord_signature,
+        tenantDetails: {
+          signerName: saved.tenant_details.signer_name,
+          capacity: saved.tenant_details.capacity,
+          signedAt: saved.tenant_details.signed_at,
+          consented: true,
+        },
+        landlordDetails: {
+          signerName: saved.landlord_details.signer_name,
+          capacity: saved.landlord_details.capacity,
+          signedAt: saved.landlord_details.signed_at,
+          consented: true,
+        },
+        createdAt: saved.created_at,
+      };
+      setAddenda(previous => [...previous, addendum]);
+      setConditionReportDraft(previous => previous
+        ? { ...previous, addenda: [...(previous.addenda || []), addendum] }
+        : previous);
+      onAddendumCreated(inspection.id, addendum);
+      setAddendumDescription('');
+      setAddendumTenantName('');
+      setAddendumLandlordName('');
+      setAddendumTenantSignature(undefined);
+      setAddendumLandlordSignature(undefined);
+      setAddendumTenantConsent(false);
+      setAddendumLandlordConsent(false);
+      setAddendumFormOpen(false);
+      onTriggerToast('Jointly signed addendum saved. The original signed report remains unchanged.');
+    } catch (error) {
+      onTriggerToast(`Addendum could not be saved: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setSavingAddendum(false);
+    }
   };
 
   
@@ -661,15 +863,20 @@ export default function InspectionDetailsModal({
     findings: findings.trim(),
     photos: photos,
     ...(isConditionReport
-      ? { conditionReport: { ...conditionReportDraft!, rooms: conditionRooms, phase, signatures, dates, moveInNotes, moveOutNotes } }
+      ? { conditionReport: { ...conditionReportDraft!, rooms: conditionRooms, phase, signatures, addenda, dates, moveInNotes, moveOutNotes } }
       : { rooms: rooms, progressNotes: progressNotes }),
     voiceNotes: voiceNotes
   });
 
-  const handlePrintConditionReport = (scope: RTB27ReportScope) => {
+  const handlePrintConditionReport = async (scope: RTB27ReportScope) => {
     const payload = buildSavePayload();
     const report = payload.conditionReport as ConditionReport;
-    onSave(inspection.id, payload);
+    if (!isConditionReportSignedForScope(report, scope)) {
+      onTriggerToast(scope === 'MOVE_IN'
+        ? 'Both tenant and landlord/property manager must sign the Move-In report before exporting its PDF.'
+        : 'Both parties must sign both inspection phases before exporting the final PDF.');
+      return;
+    }
     setPrintInspection({ ...inspection, ...payload, conditionReport: report });
     setPrintScope(scope);
     onTriggerToast(`Preparing ${scope === 'MOVE_IN' ? 'Move-In' : 'full'} RTB-27 PDF. Choose “Save as PDF” in the print dialog.`);
@@ -677,6 +884,13 @@ export default function InspectionDetailsModal({
 
   const handleSendConditionReportEmail = () => {
     if (!emailPopoverScope) return;
+    const report = buildSavePayload().conditionReport;
+    if (!report || !isConditionReportSignedForScope(report, emailPopoverScope)) {
+      onTriggerToast(emailPopoverScope === 'MOVE_IN'
+        ? 'Both tenant and landlord/property manager must sign the Move-In report before emailing its PDF.'
+        : 'Both parties must sign both inspection phases before emailing the final PDF.');
+      return;
+    }
     const validEmails = emailRecipients.split(',').map(e => e.trim()).filter(email => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
     if (validEmails.length === 0) {
       onTriggerToast('⚠️ Please enter at least one valid email address.');
@@ -699,8 +913,13 @@ export default function InspectionDetailsModal({
   };
 
 
-  const handleSave = () => {
-    onSave(inspection.id, buildSavePayload());
+  const handleSave = async () => {
+    const saved = await onSave(inspection.id, buildSavePayload());
+    if (!saved) return;
+    if (tenantSignData || landlordSignData) {
+      onTriggerToast('Report changes saved, but drawn signatures are not recorded yet. Click the matching Record signature button above before closing.');
+      return;
+    }
     onTriggerToast(`💾 Successfully saved updates for ${inspection.propertyName}.`);
     onClose();
   };
@@ -752,6 +971,16 @@ export default function InspectionDetailsModal({
               }`}>
                 {phase === 'DONE' ? 'Move-In & Move-Out Signed' : phase === 'MOVE_OUT' ? 'Move-Out Phase' : 'Move-In Phase'}
               </span>
+            )}
+            {isConditionReport && (
+              <button
+                type="button"
+                onClick={() => signaturesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#00288e] px-3 py-1.5 text-[10px] font-bold text-white hover:bg-blue-800 transition-colors"
+              >
+                {phase === 'DONE' ? 'Review signatures' : 'Go to signatures'}
+                <ChevronDown className="h-3 w-3" />
+              </button>
             )}
           </div>
           <h3 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-tight">
@@ -903,11 +1132,11 @@ export default function InspectionDetailsModal({
                   <span className="text-[10px] font-black text-[#00288e] uppercase tracking-widest flex items-center gap-1.5">
                     <CheckSquare className="w-3.5 h-3.5 text-indigo-600" />
                     On-Site Progress — {phase === 'MOVE_IN' ? 'Move-In' : phase === 'MOVE_OUT' ? 'Move-Out' : 'Complete'}
-                    {' '}({conditionRooms.filter(r => phase === 'MOVE_OUT' ? r.moveOutCompleted : r.moveInCompleted).length}/{conditionRooms.length})
+                    {' '}({reviewedConditionRoomCount}/{conditionRooms.length} reviewed · {skippedConditionRoomCount} N/A)
                   </span>
                   {conditionRooms.length > 0 && (
                     <span className="text-[10px] font-bold text-slate-500 bg-slate-50 border border-slate-150 px-1.5 py-0.5 rounded">
-                      {Math.round((conditionRooms.filter(r => phase === 'MOVE_OUT' ? r.moveOutCompleted : r.moveInCompleted).length / conditionRooms.length) * 100)}%
+                      {Math.round((reviewedConditionRoomCount / conditionRooms.length) * 100)}%
                     </span>
                   )}
                 </div>
@@ -937,10 +1166,12 @@ export default function InspectionDetailsModal({
                         <div className="space-y-1 max-h-32 overflow-y-auto scrollbar-thin pr-1">
                           {conditionRooms.map((room) => (
                             <div key={room.id} className="flex items-center gap-2">
-                              {room.moveInCompleted
+                              {room.moveInSkipped
+                                ? <span className="w-3.5 text-center text-[9px] font-black text-slate-500 shrink-0">N/A</span>
+                                : room.moveInCompleted
                                 ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                                 : <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
-                              <span className={room.moveInCompleted ? 'text-slate-600' : 'text-slate-400'}>{room.id}. {room.name}</span>
+                              <span className={room.moveInCompleted || room.moveInSkipped ? 'text-slate-600' : 'text-slate-400'}>{room.id}. {room.name}</span>
                             </div>
                           ))}
                         </div>
@@ -1038,7 +1269,7 @@ export default function InspectionDetailsModal({
                   <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
                     <div 
                       className="bg-[#00288e] h-full rounded-full transition-all duration-300" 
-                      style={{ width: `${(conditionRooms.filter(r => phase === 'MOVE_OUT' ? r.moveOutCompleted : r.moveInCompleted).length / conditionRooms.length) * 100}%` }}
+                      style={{ width: `${(reviewedConditionRoomCount / conditionRooms.length) * 100}%` }}
                     />
                   </div>
                 )}
@@ -1049,7 +1280,8 @@ export default function InspectionDetailsModal({
                     <p className="text-[11px] text-slate-400 font-medium py-2 text-center">No rooms defined for this report.</p>
                   ) : (
                     conditionRooms.map((room) => {
-                      const isChecked = phase === 'MOVE_OUT' ? room.moveOutCompleted : room.moveInCompleted;
+                      const isChecked = room[activeCompletionField];
+                      const isSkipped = room[activeSkippedField];
                       return (
                         <div 
                           key={room.id} 
@@ -1066,7 +1298,18 @@ export default function InspectionDetailsModal({
                             <span className={`text-xs text-slate-700 font-semibold truncate ${isChecked ? 'line-through text-slate-400 font-medium' : ''}`}>
                               {room.id}. {room.name}
                             </span>
+                            {isSkipped && <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[9px] font-black text-slate-600">N/A</span>}
                           </label>
+                          {phase !== 'DONE' && (
+                            <button
+                              type="button"
+                              disabled={savingRoomProgress || savingSignature}
+                              onClick={() => void toggleConditionRoomNotApplicable(room.id)}
+                              className="shrink-0 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[9px] font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                            >
+                              {savingRoomProgress ? 'Saving…' : isSkipped ? 'Undo N/A' : 'Not applicable'}
+                            </button>
+                          )}
                         </div>
                       );
                     })
@@ -1100,62 +1343,197 @@ export default function InspectionDetailsModal({
                   )}
                 </div>
 
-                {/* Signature mini-section — captures the two signing events for this shared report */}
-                <div className="space-y-2 pt-1 border-t border-slate-100">
+                {/* Each signer records their own signature before the same report advances to the next phase. */}
+                <div ref={signaturesSectionRef} className="space-y-2 pt-1 border-t border-slate-100 scroll-mt-6">
                   <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">
-                    {phase === 'DONE' ? 'Signatures' : `Sign & Complete ${phase === 'MOVE_IN' ? 'Move-In' : 'Move-Out'}`}
+                    {phase === 'DONE' ? 'Signed report' : `Sign ${phase === 'MOVE_IN' ? 'Move-In' : 'Move-Out'} report`}
                   </label>
+                  {phase !== 'DONE' && (
+                    <p className="text-[10px] leading-relaxed text-slate-500">
+                      Each party should review and sign in person. Draw in the white box with a finger or stylus on a touchscreen, or use a mouse/trackpad. The app records the drawn signature, entered name, stated capacity, consent, and time; it does not independently verify identity or apply a certificate-based PDF signature.
+                    </p>
+                  )}
+                  {phase !== 'DONE' && (
+                    <p className="rounded-lg bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">
+                      Save &amp; Compile Findings saves report edits only. Each signature is persisted by its own Record signature button.
+                    </p>
+                  )}
                   {phase === 'DONE' ? (
                     <div className="space-y-2 text-[11px] text-slate-600 font-medium">
                       <div>
                         <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-0.5">Move-In</p>
                         <p>Tenant: {renderSignature(signatures.tenantMoveIn)}</p>
                         <p>Landlord: {renderSignature(signatures.landlordMoveIn)}</p>
+                        {signatures.tenantMoveInDetails && <p>{signatures.tenantMoveInDetails.signerName} — signed {new Date(signatures.tenantMoveInDetails.signedAt).toLocaleString()}</p>}
+                        {signatures.landlordMoveInDetails && <p>{signatures.landlordMoveInDetails.signerName} ({signatures.landlordMoveInDetails.capacity === 'property_manager' ? 'Authorized property manager' : 'Landlord'}) — signed {new Date(signatures.landlordMoveInDetails.signedAt).toLocaleString()}</p>}
                       </div>
                       <div>
                         <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-0.5">Move-Out</p>
                         <p>Tenant: {renderSignature(signatures.tenantMoveOut)}</p>
                         <p>Landlord: {renderSignature(signatures.landlordMoveOut)}</p>
+                        {signatures.tenantMoveOutDetails && <p>{signatures.tenantMoveOutDetails.signerName} — signed {new Date(signatures.tenantMoveOutDetails.signedAt).toLocaleString()}</p>}
+                        {signatures.landlordMoveOutDetails && <p>{signatures.landlordMoveOutDetails.signerName} ({signatures.landlordMoveOutDetails.capacity === 'property_manager' ? 'Authorized property manager' : 'Landlord'}) — signed {new Date(signatures.landlordMoveOutDetails.signedAt).toLocaleString()}</p>}
                       </div>
                     </div>
                   ) : (
                     <>
-                      <div className="space-y-1">
-                        <span className="text-[10px] font-bold text-slate-500">Tenant signature</span>
-                        <SignaturePad value={tenantSignData} onChange={setTenantSignData} placeholder="Tenant sign here" />
-                        <input
-                          type="text"
-                          value={tenantSignName}
-                          onChange={(e) => setTenantSignName(e.target.value)}
-                          placeholder="Tenant full name (optional)"
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-[11px] focus:outline-none focus:ring-1 focus:ring-[#dde1ff] font-medium"
-                        />
+                      <div className="space-y-3">
+                        {tenantSignature ? (
+                          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] text-emerald-800">
+                            <strong>Tenant signed</strong>
+                            <div>{renderSignature(tenantSignature)}</div>
+                            {moveInPhase && signatures.tenantMoveInDetails && <span>{signatures.tenantMoveInDetails.signerName} · {new Date(signatures.tenantMoveInDetails.signedAt).toLocaleString()}</span>}
+                            {!moveInPhase && signatures.tenantMoveOutDetails && <span>{signatures.tenantMoveOutDetails.signerName} · {new Date(signatures.tenantMoveOutDetails.signedAt).toLocaleString()}</span>}
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5 rounded-xl border border-slate-200 p-3">
+                            <span className="text-[10px] font-bold text-slate-500">Tenant signature</span>
+                            <SignaturePad value={tenantSignData} onChange={setTenantSignData} placeholder="Touch, stylus, or mouse to sign" disabled={savingSignature} />
+                            <input
+                              type="text"
+                              value={tenantSignName}
+                              onChange={(e) => setTenantSignName(e.target.value)}
+                              placeholder="Tenant full legal name"
+                              disabled={savingSignature}
+                              className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-[11px] focus:outline-none focus:ring-1 focus:ring-[#dde1ff] font-medium"
+                            />
+                            <label className="flex items-start gap-2 text-[10px] leading-snug text-slate-600">
+                              <input type="checkbox" checked={tenantSignConsent} onChange={e => setTenantSignConsent(e.target.checked)} disabled={savingSignature} />
+                              I confirm this is my electronic signature and I agree to sign this {moveInPhase ? 'Move-In' : 'Move-Out'} report.
+                            </label>
+                            <button
+                              type="button"
+                              disabled={!canRecordTenant || savingSignature}
+                              onClick={() => handleRecordPhaseSignature('tenant')}
+                              className="w-full h-8 bg-[#00288e] hover:bg-[#001d6e] disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-bold rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              {savingSignature ? 'Saving signature…' : 'Record tenant signature'}
+                            </button>
+                          </div>
+                        )}
+
+                        {landlordSignature ? (
+                          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] text-emerald-800">
+                            <strong>Landlord representative signed</strong>
+                            <div>{renderSignature(landlordSignature)}</div>
+                            {moveInPhase && signatures.landlordMoveInDetails && <span>{signatures.landlordMoveInDetails.signerName} ({signatures.landlordMoveInDetails.capacity === 'property_manager' ? 'Authorized property manager' : 'Landlord'}) · {new Date(signatures.landlordMoveInDetails.signedAt).toLocaleString()}</span>}
+                            {!moveInPhase && signatures.landlordMoveOutDetails && <span>{signatures.landlordMoveOutDetails.signerName} ({signatures.landlordMoveOutDetails.capacity === 'property_manager' ? 'Authorized property manager' : 'Landlord'}) · {new Date(signatures.landlordMoveOutDetails.signedAt).toLocaleString()}</span>}
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5 rounded-xl border border-slate-200 p-3">
+                            <span className="text-[10px] font-bold text-slate-500">Landlord / property manager signature</span>
+                            <SignaturePad value={landlordSignData} onChange={setLandlordSignData} placeholder="Touch, stylus, or mouse to sign" disabled={savingSignature} />
+                            <input
+                              type="text"
+                              value={landlordSignName}
+                              onChange={(e) => setLandlordSignName(e.target.value)}
+                              placeholder="Signer full legal name"
+                              disabled={savingSignature}
+                              className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-[11px] focus:outline-none focus:ring-1 focus:ring-[#dde1ff] font-medium"
+                            />
+                            <select
+                              value={landlordCapacity}
+                              onChange={e => setLandlordCapacity(e.target.value as 'landlord' | 'property_manager')}
+                              disabled={savingSignature}
+                              className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-[11px] font-medium"
+                            >
+                              <option value="landlord">I am the landlord</option>
+                              <option value="property_manager">I am an authorized property manager</option>
+                            </select>
+                            <label className="flex items-start gap-2 text-[10px] leading-snug text-slate-600">
+                              <input type="checkbox" checked={landlordSignConsent} onChange={e => setLandlordSignConsent(e.target.checked)} disabled={savingSignature} />
+                              I confirm I am the landlord or authorized property manager and agree to sign this report electronically.
+                            </label>
+                            <button
+                              type="button"
+                              disabled={!canRecordLandlord || savingSignature}
+                              onClick={() => handleRecordPhaseSignature('landlord')}
+                              className="w-full h-8 bg-[#00288e] hover:bg-[#001d6e] disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-bold rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              {savingSignature ? 'Saving signature…' : 'Record landlord signature'}
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      <div className="space-y-1">
-                        <span className="text-[10px] font-bold text-slate-500">Landlord signature</span>
-                        <SignaturePad value={landlordSignData} onChange={setLandlordSignData} placeholder="Landlord sign here" />
-                        <input
-                          type="text"
-                          value={landlordSignName}
-                          onChange={(e) => setLandlordSignName(e.target.value)}
-                          placeholder="Landlord full name (optional)"
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2 text-[11px] focus:outline-none focus:ring-1 focus:ring-[#dde1ff] font-medium"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        disabled={!canSignActivePhase}
-                        onClick={handleSignPhase}
-                        className="w-full h-9 bg-[#00288e] hover:bg-[#001d6e] disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        Sign & Complete {phase === 'MOVE_IN' ? 'Move-In' : 'Move-Out'}
-                      </button>
                       {!activeConditionRoomsComplete && (
-                        <p className="text-[10px] text-slate-400 font-semibold leading-tight">All rooms must be checked off before signing.</p>
+                        <p className="text-[10px] text-slate-400 font-semibold leading-tight">Review every section: mark it complete or select Not applicable if the area is not present at this property.</p>
                       )}
                     </>
                   )}
                 </div>
+
+                {phase !== 'MOVE_IN' && (
+                  <div className="space-y-2 border-t border-slate-100 pt-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[10px] font-bold text-slate-600 uppercase tracking-wide">Signed corrections / addenda</p>
+                        <p className="text-[10px] text-slate-500">{addenda.length} jointly signed addendum{addenda.length === 1 ? '' : 's'} attached</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAddendumFormOpen(value => !value)}
+                        className="px-2.5 py-1.5 rounded-lg border border-indigo-200 text-[10px] font-bold text-indigo-700 hover:bg-indigo-50"
+                      >
+                        {addendumFormOpen ? 'Cancel' : 'Add correction'}
+                      </button>
+                    </div>
+                    {addendumFormOpen && (
+                      <div className="space-y-3 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3">
+                        <p className="text-[10px] leading-relaxed text-slate-600">
+                          Addenda preserve the signed report unchanged. Both parties must sign this correction before it is attached.
+                        </p>
+                        <label className="block space-y-1 text-[10px] font-bold text-slate-600">
+                          Applies to
+                          <select
+                            value={addendumPhase}
+                            onChange={event => setAddendumPhase(event.target.value as 'move_in' | 'move_out')}
+                            className="w-full rounded-lg border border-slate-200 bg-white p-2 text-[11px] font-medium"
+                          >
+                            <option value="move_in">Move-In section</option>
+                            {phase === 'DONE' && <option value="move_out">Move-Out section</option>}
+                          </select>
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={addendumDescription}
+                          onChange={event => setAddendumDescription(event.target.value)}
+                          placeholder="Describe the correction; do not overwrite the signed report."
+                          className="w-full rounded-lg border border-slate-200 bg-white p-2 text-[11px]"
+                        />
+                        <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-2">
+                          <span className="text-[10px] font-bold text-slate-600">Tenant signature</span>
+                          <SignaturePad value={addendumTenantSignature} onChange={setAddendumTenantSignature} disabled={savingAddendum} />
+                          <input value={addendumTenantName} onChange={event => setAddendumTenantName(event.target.value)} placeholder="Tenant full legal name" disabled={savingAddendum} className="w-full rounded-lg border border-slate-200 p-2 text-[11px]" />
+                          <label className="flex gap-2 text-[10px] text-slate-600">
+                            <input type="checkbox" checked={addendumTenantConsent} onChange={event => setAddendumTenantConsent(event.target.checked)} disabled={savingAddendum} />
+                            I agree to sign this correction electronically.
+                          </label>
+                        </div>
+                        <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-2">
+                          <span className="text-[10px] font-bold text-slate-600">Landlord / property manager signature</span>
+                          <SignaturePad value={addendumLandlordSignature} onChange={setAddendumLandlordSignature} disabled={savingAddendum} />
+                          <input value={addendumLandlordName} onChange={event => setAddendumLandlordName(event.target.value)} placeholder="Signer full legal name" disabled={savingAddendum} className="w-full rounded-lg border border-slate-200 p-2 text-[11px]" />
+                          <select value={addendumLandlordCapacity} onChange={event => setAddendumLandlordCapacity(event.target.value as 'landlord' | 'property_manager')} disabled={savingAddendum} className="w-full rounded-lg border border-slate-200 bg-white p-2 text-[11px]">
+                            <option value="landlord">I am the landlord</option>
+                            <option value="property_manager">I am an authorized property manager</option>
+                          </select>
+                          <label className="flex gap-2 text-[10px] text-slate-600">
+                            <input type="checkbox" checked={addendumLandlordConsent} onChange={event => setAddendumLandlordConsent(event.target.checked)} disabled={savingAddendum} />
+                            I confirm my authority and agree to sign electronically.
+                          </label>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleCreateAddendum}
+                          disabled={savingAddendum || !addendumDescription.trim() || !addendumTenantName.trim() || !addendumLandlordName.trim() || !addendumTenantSignature || !addendumLandlordSignature || !addendumTenantConsent || !addendumLandlordConsent}
+                          className="w-full rounded-lg bg-indigo-700 px-3 py-2 text-[11px] font-bold text-white disabled:cursor-not-allowed disabled:bg-slate-300"
+                        >
+                          {savingAddendum ? 'Saving jointly signed addendum…' : 'Save jointly signed addendum'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               /* On-Site Room Checklist — generic audit types */

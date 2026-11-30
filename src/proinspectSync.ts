@@ -4,7 +4,7 @@
 // inspections through the real API instead of the mock data in data.ts.
 
 import * as api from './api';
-import { InspectionItem, ConditionCode, ConditionReport, ConditionReportAddress, ConditionReportPhase } from './types';
+import { InspectionItem, ConditionCode, ConditionReport, ConditionReportAddress, ConditionReportAddendum, ConditionReportPhase, ConditionReportSignerDetails } from './types';
 import { getStandardRooms } from './data';
 
 const UI_CODE_LOOKUP = ['V', 'D', 'F', 'S', 'P', 'B', 'M', 'DT', 'ST'] as const;
@@ -65,6 +65,42 @@ export function mapConditionCode(code?: string | null): ConditionCode | undefine
 function reverseConditionCode(code?: ConditionCode): string | undefined {
   if (!code) return undefined;
   return code === 'V' ? '✓' : code;
+}
+
+function signerDetailsFromApi(details: api.ApiSignerDetails): ConditionReportSignerDetails;
+function signerDetailsFromApi(details?: api.ApiSignerDetails | null): ConditionReportSignerDetails | undefined;
+function signerDetailsFromApi(details?: api.ApiSignerDetails | null): ConditionReportSignerDetails | undefined {
+  if (!details) return undefined;
+  return {
+    signerName: details.signer_name,
+    capacity: details.capacity,
+    signedAt: details.signed_at,
+    consented: true,
+  };
+}
+
+function signerDetailsToApi(details?: ConditionReportSignerDetails): api.ApiSignerDetails | null {
+  if (!details) return null;
+  return {
+    signer_name: details.signerName,
+    capacity: details.capacity,
+    signed_at: details.signedAt,
+    consented: true,
+  };
+}
+
+function addendumFromApi(addendum: api.ApiReportAddendum): ConditionReportAddendum {
+  return {
+    id: addendum.id,
+    revision: addendum.revision,
+    phase: addendum.phase,
+    description: addendum.description,
+    tenantSignature: addendum.tenant_signature,
+    landlordSignature: addendum.landlord_signature,
+    tenantDetails: signerDetailsFromApi(addendum.tenant_details),
+    landlordDetails: signerDetailsFromApi(addendum.landlord_details),
+    createdAt: addendum.created_at,
+  };
 }
 
 function mapAddressToFrontend(a?: api.ApiAddress): ConditionReportAddress {
@@ -163,6 +199,8 @@ function mapRooms(insp: api.ApiInspection): ConditionReport['rooms'] {
     name: r.name,
     moveInCompleted: r.move_in_completed ?? r.items.some(it => it.move_in.code || it.move_in.comment),
     moveOutCompleted: r.move_out_completed ?? r.items.some(it => it.move_out.code || it.move_out.comment),
+    moveInSkipped: r.move_in_skipped ?? false,
+    moveOutSkipped: r.move_out_skipped ?? false,
     items: r.items.map(it => ({
       label: it.label,
       moveIn: { comment: it.move_in.comment, code: mapConditionCode(it.move_in.code), photos: it.move_in.photos || [] },
@@ -178,6 +216,8 @@ function mapRoomsToApi(rooms: ConditionReport['rooms'], preserveInstanceIds: boo
     name: room.name,
     move_in_completed: room.moveInCompleted,
     move_out_completed: room.moveOutCompleted,
+    move_in_skipped: room.moveInSkipped ?? false,
+    move_out_skipped: room.moveOutSkipped ?? false,
     items: room.items.map(item => ({
       label: item.label,
       move_in: {
@@ -266,7 +306,12 @@ export function apiInspectionToItem(insp: api.ApiInspection, refs: ReferenceMaps
       landlordMoveIn: insp.signatures?.landlord_move_in || undefined,
       tenantMoveOut: insp.signatures?.tenant_move_out || undefined,
       landlordMoveOut: insp.signatures?.landlord_move_out || undefined,
+      tenantMoveInDetails: signerDetailsFromApi(insp.signatures?.tenant_move_in_details),
+      landlordMoveInDetails: signerDetailsFromApi(insp.signatures?.landlord_move_in_details),
+      tenantMoveOutDetails: signerDetailsFromApi(insp.signatures?.tenant_move_out_details),
+      landlordMoveOutDetails: signerDetailsFromApi(insp.signatures?.landlord_move_out_details),
     },
+    addenda: (insp.addenda || []).map(addendumFromApi),
     forwardingAddress: mapAddressToFrontend(insp.forwarding_address),
     landlordEndOfTenancyAddress: mapAddressToFrontend(insp.landlord_end_of_tenancy_address),
   };
@@ -369,6 +414,10 @@ export function itemToApiPayload(item: InspectionItem): api.ApiInspectionCreateP
       landlord_move_in: cr.signatures.landlordMoveIn || null,
       tenant_move_out: cr.signatures.tenantMoveOut || null,
       landlord_move_out: cr.signatures.landlordMoveOut || null,
+      tenant_move_in_details: signerDetailsToApi(cr.signatures.tenantMoveInDetails),
+      landlord_move_in_details: signerDetailsToApi(cr.signatures.landlordMoveInDetails),
+      tenant_move_out_details: signerDetailsToApi(cr.signatures.tenantMoveOutDetails),
+      landlord_move_out_details: signerDetailsToApi(cr.signatures.landlordMoveOutDetails),
     };
     payload.rental_unit_address = mapAddressToApi(cr.unitAddress);
     payload.landlord_service_address = mapAddressToApi(cr.landlordAddress);

@@ -152,6 +152,8 @@ export interface ApiRoom {
   items: ApiRoomItem[];
   move_in_completed: boolean;
   move_out_completed: boolean;
+  move_in_skipped?: boolean;
+  move_out_skipped?: boolean;
 }
 
 export interface ApiKeyControl {
@@ -195,6 +197,44 @@ export interface ApiSignatures {
   landlord_move_in?: string | null;
   tenant_move_out?: string | null;
   landlord_move_out?: string | null;
+  tenant_move_in_details?: ApiSignerDetails | null;
+  landlord_move_in_details?: ApiSignerDetails | null;
+  tenant_move_out_details?: ApiSignerDetails | null;
+  landlord_move_out_details?: ApiSignerDetails | null;
+}
+
+export interface ApiSignerDetails {
+  signer_name: string;
+  capacity: 'tenant' | 'landlord' | 'property_manager';
+  signed_at: string;
+  consented: true;
+}
+
+export interface ApiReportAddendum {
+  id: string;
+  revision: number;
+  phase: 'move_in' | 'move_out';
+  description: string;
+  tenant_signature: string;
+  landlord_signature: string;
+  tenant_details: ApiSignerDetails;
+  landlord_details: ApiSignerDetails;
+  created_at: string;
+}
+
+export interface ApiReportAddendumCreate {
+  phase: 'move_in' | 'move_out';
+  description: string;
+  tenant_signature: string;
+  landlord_signature: string;
+  tenant_details: ApiSignerDetails;
+  landlord_details: ApiSignerDetails;
+}
+
+export interface ApiPhaseSignaturePayload {
+  role: 'tenant' | 'landlord';
+  signature: string;
+  signer_details: ApiSignerDetails;
 }
 
 export interface ApiAttachmentRef {
@@ -259,6 +299,7 @@ export interface ApiInspection {
   damage_end_of_tenancy: ApiDamageItem[];
   agreements: ApiAgreements;
   signatures: ApiSignatures;
+  addenda?: ApiReportAddendum[];
   forwarding_address: ApiAddress;
   landlord_end_of_tenancy_address: ApiAddress;
   attachments: ApiAttachments;
@@ -348,6 +389,20 @@ export interface EmailReportPayload {
 
 export function emailReport(id: string, payload: EmailReportPayload): Promise<{ message: string }> {
   return request<{ message: string }>(`/api/v1/proinspect/inspections/${id}/email`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createReportAddendum(id: string, payload: ApiReportAddendumCreate): Promise<ApiReportAddendum> {
+  return request<ApiReportAddendum>(`/api/v1/proinspect/inspections/${id}/addenda`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function recordPhaseSignature(id: string, payload: ApiPhaseSignaturePayload): Promise<ApiInspection> {
+  return request<ApiInspection>(`/api/v1/proinspect/inspections/${id}/phase-signatures`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });

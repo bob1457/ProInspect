@@ -10,6 +10,7 @@ import { RTB27_ROOM_TEMPLATE, getConditionReportRooms, createRoomInstance, withD
 import RTB27Report, { RTB27ReportScope } from './RTB27Report';
 import PropertyLeafletMap from './PropertyLeafletMap';
 import * as api from '../api';
+import { isConditionReportSignedForScope } from '../conditionReportSignature';
 
 interface PropertyDashboardViewProps {
   property: InspectionItem;
@@ -134,6 +135,7 @@ export default function PropertyDashboardView({
       ? property.conditionReport!.phase === 'MOVE_IN' ? 'moveIn' : 'moveOut'
       : 'moveIn';
   const completedKey = activePhase === 'moveIn' ? 'moveInCompleted' : 'moveOutCompleted';
+  const skippedKey = activePhase === 'moveIn' ? 'moveInSkipped' : 'moveOutSkipped';
 
   // The sidebar room audits are only editable while an inspection is active
   // (new / in-progress / scheduled). Completed inspections are review-only.
@@ -158,6 +160,7 @@ export default function PropertyDashboardView({
     withDefaultKeyControls(property.conditionReport?.keysAndControls)
   );
   const [savingKeysAndControls, setSavingKeysAndControls] = useState(false);
+  const [savingRoomStatus, setSavingRoomStatus] = useState(false);
   const [repairsStartState, setRepairsStartState] = useState<RepairItem[]>(property.conditionReport?.repairsStartOfTenancy ?? []);
   const [repairsEndState, setRepairsEndState] = useState<RepairItem[]>(property.conditionReport?.repairsEndOfTenancy ?? []);
   const [agreementsState, setAgreementsState] = useState<ConditionReportAgreements>(
@@ -197,6 +200,10 @@ export default function PropertyDashboardView({
         agreements: agreementsState,
       }
     : undefined;
+  const currentReportPdfScope: RTB27ReportScope =
+    currentConditionReport?.phase === 'DONE' ? 'FULL' : 'MOVE_IN';
+  const canExportConditionReport = !!currentConditionReport &&
+    isConditionReportSignedForScope(currentConditionReport, currentReportPdfScope);
 
   // Custom states for interactive simulation
   const [syncing, setSyncing] = useState(false);
@@ -280,7 +287,36 @@ export default function PropertyDashboardView({
 
   const handleToggleRoomComplete = () => {
     if (isReadOnly || !activeInstance) return;
-    setRoomsState(prev => prev.map(r => r.id === activeInstance.id ? { ...r, [completedKey]: !r[completedKey] } : r));
+    setRoomsState(prev => prev.map(r => r.id === activeInstance.id ? {
+      ...r,
+      [completedKey]: !r[completedKey],
+      [skippedKey]: false,
+    } : r));
+  };
+
+  const handleToggleRoomNotApplicable = async () => {
+    if (isReadOnly || !activeInstance || !currentConditionReport || savingRoomStatus) return;
+    const markSkipped = !activeInstance[skippedKey];
+    const updatedRooms = roomsState.map(room => room.id === activeInstance.id ? {
+      ...room,
+      [completedKey]: false,
+      [skippedKey]: markSkipped,
+    } : room);
+
+    setSavingRoomStatus(true);
+    try {
+      const saved = await onSaveInspection(property.id, {
+        conditionReport: { ...currentConditionReport, rooms: updatedRooms },
+        resumeRoomId: activeInstance.id,
+      });
+      if (!saved) return;
+      setRoomsState(updatedRooms);
+      onTriggerToast(markSkipped
+        ? `${activeInstance.name} marked not applicable for ${activePhase === 'moveIn' ? 'Move-In' : 'Move-Out'}.`
+        : `${activeInstance.name} returned to pending review.`);
+    } finally {
+      setSavingRoomStatus(false);
+    }
   };
 
   const persistRoomsState = (
@@ -557,7 +593,9 @@ export default function PropertyDashboardView({
   };
 
   // Derive dynamic calculations across all categories/instances
-  const allItemEntries = roomsState.flatMap(room => room.items.map((item, itemIndex) => ({ room, item, itemIndex })));
+  const allItemEntries = roomsState
+    .filter(room => !room[skippedKey])
+    .flatMap(room => room.items.map((item, itemIndex) => ({ room, item, itemIndex })));
   const totalItems = allItemEntries.length;
   const passedItems = allItemEntries.filter(({ item }) => !!item[activePhase].code).length;
   const progressPercent = totalItems > 0 ? Math.round((passedItems / totalItems) * 100) : 0;
@@ -565,9 +603,16 @@ export default function PropertyDashboardView({
 
   const getCategoryStatusBadge = (categoryId: string) => {
     const instances = instancesFor(categoryId);
-    const items = instances.flatMap(room => room.items);
+    if (instances.length > 0 && instances.every(room => room[skippedKey])) {
+      return (
+        <span className="text-[9px] bg-slate-500/20 text-slate-300 px-2 py-0.5 rounded-md font-extrabold shrink-0">
+          N/A
+        </span>
+      );
+    }
+    const items = instances.filter(room => !room[skippedKey]).flatMap(room => room.items);
     const flagged = items.filter(item => item[activePhase].code && item[activePhase].code !== 'V').length;
-    const incomplete = instances.filter(room => !room[completedKey]).length;
+    const incomplete = instances.filter(room => !room[completedKey] && !room[skippedKey]).length;
     
     if (flagged > 0) {
       return (
@@ -585,16 +630,16 @@ export default function PropertyDashboardView({
     }
     return (
       <span className="text-[9px] bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-md font-extrabold shrink-0">
-        Complete
+        {instances.some(room => room[skippedKey]) ? 'Reviewed' : 'Complete'}
       </span>
     );
   };
 
   const getCategoryStatusDot = (categoryId: string) => {
     const instances = instancesFor(categoryId);
-    const items = instances.flatMap(room => room.items);
+    const items = instances.filter(room => !room[skippedKey]).flatMap(room => room.items);
     const flagged = items.filter(item => item[activePhase].code && item[activePhase].code !== 'V').length;
-    const incomplete = instances.filter(room => !room[completedKey]).length;
+    const incomplete = instances.filter(room => !room[completedKey] && !room[skippedKey]).length;
     
     if (flagged > 0) return 'bg-rose-500';
     if (incomplete > 0) return 'bg-amber-400';
@@ -681,11 +726,12 @@ export default function PropertyDashboardView({
     if (!currentConditionReport) return;
     const report = currentConditionReport;
     const scope: RTB27ReportScope = report.phase === 'DONE' ? 'FULL' : 'MOVE_IN';
-    const saved = await onSaveInspection(property.id, {
-      conditionReport: report,
-      resumeRoomId: activeInstance?.id,
-    });
-    if (!saved) return;
+    if (!isConditionReportSignedForScope(report, scope)) {
+      onTriggerToast(scope === 'FULL'
+        ? 'Both parties must sign both inspection phases before exporting the final PDF.'
+        : 'Both tenant and landlord/property manager must sign the Move-In report before exporting its PDF.');
+      return;
+    }
     setPrintInspection({ ...property, conditionReport: report });
     setPrintScope(scope);
     onTriggerToast(`Preparing ${scope === 'FULL' ? 'full' : 'Move-In'} RTB-27 PDF. Choose “Save as PDF” in the print dialog.`);
@@ -963,6 +1009,14 @@ export default function PropertyDashboardView({
         {/* TOP PROPERTY ROW HEADER */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 border-b border-slate-200 pb-6 mb-8">
           <div>
+            <button
+              type="button"
+              onClick={onBack}
+              className="mb-3 inline-flex items-center gap-1 text-xs font-bold text-indigo-700 hover:text-indigo-900"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              Back to inspection
+            </button>
             <h1 className="text-3xl font-black text-slate-900 tracking-tight leading-none flex items-center gap-2">
               Property Dashboard
             </h1>
@@ -974,15 +1028,19 @@ export default function PropertyDashboardView({
           {/* Sync & Avatar Controls */}
           <div className="flex items-center gap-3 self-start sm:self-auto">
             {isConditionReportMode && (
-              <button
-                type="button"
-                onClick={handlePrintConditionReport}
-                className="px-4 h-11 bg-[#00288e] hover:bg-[#001d6e] text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center gap-2 cursor-pointer"
-                title="Print or save the current RTB-27 report as PDF"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Save PDF</span>
-              </button>
+              <div className="flex flex-col items-start gap-1">
+                <button
+                  type="button"
+                  onClick={handlePrintConditionReport}
+                  disabled={!canExportConditionReport}
+                  className="px-4 h-11 bg-[#00288e] hover:bg-[#001d6e] disabled:bg-slate-300 disabled:text-slate-500 text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                  title={canExportConditionReport ? 'Print or save the signed RTB-27 report as PDF' : 'Both parties must sign before the signed PDF can be saved'}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Save signed PDF</span>
+                </button>
+                {!canExportConditionReport && <span className="text-[9px] text-slate-500">Both parties must sign this report before PDF export.</span>}
+              </div>
             )}
             <button 
               onClick={handleSyncData}
@@ -1564,7 +1622,7 @@ export default function PropertyDashboardView({
           const room = activeInstance ?? instances[0];
           const roomPassed = room ? room.items.filter(i => !!i[activePhase].code).length : 0;
           const roomTotal = room ? room.items.length : 0;
-          const categoryItems = instances.flatMap(r => r.items);
+          const categoryItems = instances.filter(r => !r[skippedKey]).flatMap(r => r.items);
           const categoryPassed = categoryItems.filter(i => !!i[activePhase].code).length;
 
           return (
@@ -1587,7 +1645,7 @@ export default function PropertyDashboardView({
                 <div className="text-right bg-indigo-50/50 p-3 rounded-xl border border-indigo-100">
                   <span className="text-[10px] font-bold text-indigo-600 block uppercase">Selected Room</span>
                   <strong className="text-sm font-black text-[#00288e] block">
-                    {room ? `${room.name}: ${roomPassed} / ${roomTotal}` : '—'}
+                    {room ? room[skippedKey] ? `${room.name}: Not applicable` : `${room.name}: ${roomPassed} / ${roomTotal}` : '—'}
                   </strong>
                 </div>
                 <div className="text-right bg-slate-50 p-3 rounded-xl border border-slate-100">
@@ -1615,8 +1673,8 @@ export default function PropertyDashboardView({
                 {instances.map((instance) => {
                   const isActive = room?.id === instance.id;
                   const instanceItems = instance.items;
-                  const flagged = instanceItems.filter(i => i[activePhase].code && i[activePhase].code !== 'V').length;
-                  const incomplete = !instance[completedKey];
+                  const flagged = instance[skippedKey] ? 0 : instanceItems.filter(i => i[activePhase].code && i[activePhase].code !== 'V').length;
+                  const incomplete = !instance[completedKey] && !instance[skippedKey];
 
                   const isEditing = editingRoomId === instance.id;
                   const isDeleting = deletingRoomId === instance.id;
@@ -1688,10 +1746,17 @@ export default function PropertyDashboardView({
                       ) : (
                         <>
                           <span>{instance.name}</span>
+                          {instance[skippedKey] && (
+                            <span className={`rounded px-1.5 py-0.5 text-[9px] font-black ${isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                              N/A
+                            </span>
+                          )}
 
                           {/* Micro inline dot indicator */}
                           <span className={`w-2 h-2 rounded-full ${
-                            flagged > 0 
+                            instance[skippedKey]
+                              ? 'bg-slate-400'
+                              : flagged > 0
                               ? 'bg-rose-500' 
                               : incomplete 
                               ? 'bg-amber-400' 
@@ -1758,21 +1823,51 @@ export default function PropertyDashboardView({
 
             {/* Mark Room Complete toggle */}
             {room && !isReadOnly && (
-              <div className="flex items-center justify-between bg-white border border-slate-200 rounded-2xl p-4">
-                <span className="text-xs font-bold text-slate-600">
-                  Mark <strong>{room.name}</strong> as complete for the {activePhase === 'moveIn' ? 'Move-In' : 'Move-Out'} phase
-                </span>
-                <button
-                  type="button"
-                  onClick={handleToggleRoomComplete}
-                  className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
-                    room[completedKey]
-                      ? 'bg-emerald-500 text-white hover:bg-emerald-600'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {room[completedKey] ? '✓ Room Complete' : 'Mark Complete'}
-                </button>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-4">
+                <div>
+                  <span className="text-xs font-bold text-slate-600">
+                    Mark <strong>{room.name}</strong> as complete for the {activePhase === 'moveIn' ? 'Move-In' : 'Move-Out'} phase
+                  </span>
+                  {isConditionReportMode && (
+                    <p className="mt-1 text-[10px] text-slate-500">
+                      If this area does not exist in the property, mark it Not applicable instead.
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handleToggleRoomComplete}
+                    disabled={!!room[skippedKey]}
+                    className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                      room[completedKey]
+                        ? 'bg-emerald-500 text-white hover:bg-emerald-600'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {room[completedKey] ? '✓ Room Complete' : 'Mark Complete'}
+                  </button>
+                  {isConditionReportMode && (
+                    <button
+                      type="button"
+                      onClick={handleToggleRoomNotApplicable}
+                      disabled={savingRoomStatus}
+                      className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer disabled:cursor-wait disabled:opacity-50 ${
+                        room[skippedKey]
+                          ? 'bg-slate-600 text-white hover:bg-slate-700'
+                          : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+                      }`}
+                    >
+                      {savingRoomStatus ? 'Saving…' : room[skippedKey] ? 'Undo Not applicable' : 'Not applicable'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {room?.[skippedKey] && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-600">
+                {room.name} is recorded as not present at this property for this phase. Its condition items are excluded from inspection progress.
               </div>
             )}
 
@@ -1790,7 +1885,7 @@ export default function PropertyDashboardView({
                       <select
                         value={condition.code || ''}
                         onChange={(e) => handleUpdateItemCode(room.id, itemIndex, (e.target.value || undefined) as ConditionCode | undefined)}
-                        disabled={isReadOnly}
+                        disabled={isReadOnly || !!room[skippedKey]}
                         className={`w-20 rounded-lg border-2 text-center text-xs font-black py-2 cursor-pointer focus:outline-none ${
                           isFlagged
                             ? 'bg-rose-50 border-rose-300 text-rose-700'
@@ -1826,7 +1921,7 @@ export default function PropertyDashboardView({
                           type="text"
                           value={condition.comment}
                           onChange={(e) => handleUpdateItemComment(room.id, itemIndex, e.target.value)}
-                          disabled={isReadOnly}
+                          disabled={isReadOnly || !!room[skippedKey]}
                           placeholder="Add inspection notes / findings..."
                           className="w-full bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl pl-3.5 pr-8 py-2 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-100 focus:bg-white transition-all text-slate-700 placeholder-slate-400"
                         />
@@ -1839,7 +1934,7 @@ export default function PropertyDashboardView({
                       <button
                         type="button"
                         onClick={() => startCamera({ roomId: room.id, itemIndex })}
-                        disabled={isReadOnly}
+                        disabled={isReadOnly || !!room[skippedKey]}
                         className={`p-2 rounded-xl border transition-all cursor-pointer flex items-center justify-center gap-1 shrink-0 ${
                           isFlagged
                             ? 'bg-rose-50 border-rose-200 hover:bg-rose-100 text-rose-600'
@@ -1852,7 +1947,7 @@ export default function PropertyDashboardView({
                       <button
                         type="button"
                         onClick={() => triggerItemPhotoUpload(room.id, itemIndex)}
-                        disabled={isReadOnly}
+                        disabled={isReadOnly || !!room[skippedKey]}
                         className="p-2 rounded-xl border bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-500 transition-all cursor-pointer flex items-center justify-center gap-1 shrink-0"
                         title="Upload photo"
                       >

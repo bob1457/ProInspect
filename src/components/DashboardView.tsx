@@ -7,7 +7,7 @@ import {
   FileDown, Printer, FileText, FileCheck, Share2, RefreshCw, Map
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { PersonalInfo, InspectionItem, Message, ActivityLogItem } from '../types';
+import { PersonalInfo, InspectionItem, Message, ActivityLogItem, ConditionReportAddendum } from '../types';
 import { initialInspections, getStandardRooms, createEmptyConditionReport } from '../data';
 import * as api from '../api';
 import { persistInspectionCache } from '../inspectionCache';
@@ -251,6 +251,25 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
       ? { ...existing, ...updatedFields, isOfflineDraft: !effectiveOnline ? true : existing.isOfflineDraft }
       : undefined;
     if (!finalItem) return false;
+    const workflowSignature = (() => {
+      if (existing?.source !== 'lease_workflow' || !existing.conditionReport || !updatedFields.conditionReport) return null;
+      const previous = existing.conditionReport.signatures;
+      const next = updatedFields.conditionReport.signatures;
+      const fields = [
+        { role: 'tenant', phase: 'move_in', signatureKey: 'tenantMoveIn', detailsKey: 'tenantMoveInDetails' },
+        { role: 'landlord', phase: 'move_in', signatureKey: 'landlordMoveIn', detailsKey: 'landlordMoveInDetails' },
+        { role: 'tenant', phase: 'move_out', signatureKey: 'tenantMoveOut', detailsKey: 'tenantMoveOutDetails' },
+        { role: 'landlord', phase: 'move_out', signatureKey: 'landlordMoveOut', detailsKey: 'landlordMoveOutDetails' },
+      ] as const;
+      for (const field of fields) {
+        const signature = next[field.signatureKey];
+        const signerDetails = next[field.detailsKey];
+        if (signature && !previous[field.signatureKey] && signerDetails) {
+          return { ...field, signature, signerDetails };
+        }
+      }
+      return null;
+    })();
 
     setInspections(prev => prev.map(item => {
       if (item.id === id) {
@@ -281,18 +300,48 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
       setToastMessage(`Inspection saved locally to your device's offline cache!`);
       return true;
     }
-    if (!finalItem.propertyId) {
+    if (!finalItem.propertyId && existing?.source !== 'lease_workflow') {
       setToastMessage('Inspection is not linked to a property and could not be saved to the server.');
       return false;
     }
     try {
       await updateInspectionOnServer(finalItem);
+      if (workflowSignature) {
+        await api.recordPhaseSignature(id, {
+          role: workflowSignature.role,
+          signature: workflowSignature.signature,
+          signer_details: {
+            signer_name: workflowSignature.signerDetails.signerName,
+            capacity: workflowSignature.signerDetails.capacity,
+            signed_at: workflowSignature.signerDetails.signedAt,
+            consented: true,
+          },
+        });
+      }
       return true;
     } catch (error) {
+      if (workflowSignature && existing) {
+        setInspections(prev => prev.map(item => item.id === id ? existing : item));
+      }
       const detail = error instanceof Error ? error.message : String(error);
       setToastMessage(`Inspection could not be saved to the server: ${detail}`);
       return false;
     }
+  };
+
+  const handleReportAddendumCreated = (id: string, addendum: ConditionReportAddendum) => {
+    const append = (item: InspectionItem) => {
+      if (item.id !== id || !item.conditionReport) return item;
+      const current = item.conditionReport.addenda || [];
+      if (current.some(existing => existing.id === addendum.id)) return item;
+      return {
+        ...item,
+        conditionReport: { ...item.conditionReport, addenda: [...current, addendum] },
+      };
+    };
+    setInspections(previous => previous.map(append));
+    setSelectedInspection(previous => previous ? append(previous) : previous);
+    setSelectedPropertyForDashboard(previous => previous ? append(previous) : previous);
   };
 
   const handleOpenPropertyDashboardFromModal = (id: string, updatedFields: Partial<InspectionItem>) => {
@@ -3794,6 +3843,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
             onClose={() => setSelectedInspection(null)}
             onSave={handleSaveInspectionDetails}
             onOpenPropertyDashboard={handleOpenPropertyDashboardFromModal}
+            onAddendumCreated={handleReportAddendumCreated}
             onTriggerToast={(msg) => setToastMessage(msg)}
           />
         )}

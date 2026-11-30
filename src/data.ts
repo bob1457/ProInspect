@@ -46,6 +46,8 @@ export const getConditionReportRooms = (): ConditionReportRoom[] =>
     name: room.name,
     moveInCompleted: false,
     moveOutCompleted: false,
+    moveInSkipped: false,
+    moveOutSkipped: false,
     items: room.items.map((label): RoomItem => ({
       label,
       moveIn: { comment: '', code: undefined, photos: [] },
@@ -70,6 +72,8 @@ export const createRoomInstance = (categoryId: string, existingRooms: ConditionR
     name: `${baseName} ${instanceCount + 1}`,
     moveInCompleted: false,
     moveOutCompleted: false,
+    moveInSkipped: false,
+    moveOutSkipped: false,
     items: template.items.map((label): RoomItem => ({
       label,
       moveIn: { comment: '', code: undefined, photos: [] },

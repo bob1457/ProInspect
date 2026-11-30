@@ -28,6 +28,22 @@ class LimitedStorage {
 
 test('inspection cache retries without inline media while retaining room progress', () => {
   const inlinePhoto = `data:image/jpeg;base64,${'x'.repeat(4096)}`;
+  const signerDetails = {
+    signerName: 'Tenant Example',
+    capacity: 'tenant' as const,
+    signedAt: '2026-07-01T12:00:00Z',
+    consented: true as const,
+  };
+  const emptyAddress = {
+    firstName: '',
+    lastName: '',
+    unit: '',
+    street: '',
+    city: '',
+    province: '',
+    postalCode: '',
+    email: '',
+  };
   const inspection: InspectionItem = {
     id: 'inspection-1',
     propertyName: 'Test Property',
@@ -56,6 +72,48 @@ test('inspection cache retries without inline media while retaining room progres
         moveOut: { comment: '', photos: [] },
       }],
     }],
+    conditionReport: {
+      phase: 'MOVE_IN',
+      landlordNames: [],
+      landlordAddress: emptyAddress,
+      tenantNames: [],
+      unitAddress: emptyAddress,
+      dates: {},
+      participants: {},
+      rooms: [],
+      moveInNotes: '',
+      moveOutNotes: '',
+      keysAndControls: [],
+      repairsStartOfTenancy: [],
+      repairsEndOfTenancy: [],
+      damageEndOfTenancy: [],
+      agreements: {
+        tenantMoveInDisagreeReason: '',
+        tenantMoveOutDisagreeReason: '',
+        depositDeductions: { securityDeposit: 0, petDeposit: 0, items: [] },
+      },
+      signatures: {
+        tenantMoveIn: inlinePhoto,
+        tenantMoveInDetails: signerDetails,
+      },
+      addenda: [{
+        id: 'addendum-1',
+        revision: 1,
+        phase: 'move_in',
+        description: 'Clarify the entry condition',
+        tenantSignature: inlinePhoto,
+        landlordSignature: 'landlord-signature',
+        tenantDetails: signerDetails,
+        landlordDetails: {
+          ...signerDetails,
+          signerName: 'Landlord Example',
+          capacity: 'landlord',
+        },
+        createdAt: '2026-07-01T12:00:00Z',
+      }],
+      forwardingAddress: emptyAddress,
+      landlordEndOfTenancyAddress: emptyAddress,
+    },
   };
   const storage = new LimitedStorage(4096);
 
@@ -71,6 +129,11 @@ test('inspection cache retries without inline media while retaining room progres
   assert.equal(restored.roomConditions[0].items[0].moveIn.comment, 'Scuff by the door');
   assert.deepEqual(restored.roomConditions[0].items[0].moveIn.photos, []);
   assert.equal(restored.voiceNotes[0].transcript, 'Check the entry');
+  assert.equal(restored.conditionReport.signatures.tenantMoveIn, undefined);
+  assert.deepEqual(restored.conditionReport.signatures.tenantMoveInDetails, signerDetails);
+  assert.equal(restored.conditionReport.addenda[0].tenantSignature, undefined);
+  assert.equal(restored.conditionReport.addenda[0].landlordSignature, 'landlord-signature');
+  assert.deepEqual(restored.conditionReport.addenda[0].tenantDetails, signerDetails);
   assert.equal(storage.getItem('proinspect_inspections_version'), '3');
 });
 

@@ -36,7 +36,13 @@ function stripRoomMedia(rooms: ConditionReportRoom[] | undefined): ConditionRepo
 
 function stripConditionReportMedia(report: ConditionReport): ConditionReport {
   const signatures: ConditionReportSignatures = { ...report.signatures };
-  for (const key of Object.keys(signatures) as (keyof ConditionReportSignatures)[]) {
+  const signatureKeys = [
+    'tenantMoveIn',
+    'landlordMoveIn',
+    'tenantMoveOut',
+    'landlordMoveOut',
+  ] as const;
+  for (const key of signatureKeys) {
     if (isInlineMedia(signatures[key])) signatures[key] = undefined;
   }
 
@@ -48,6 +54,11 @@ function stripConditionReportMedia(report: ConditionReport): ConditionReport {
       photos: stripInlineMedia(damage.photos),
     })),
     signatures,
+    addenda: report.addenda?.map(addendum => ({
+      ...addendum,
+      tenantSignature: isInlineMedia(addendum.tenantSignature) ? undefined : addendum.tenantSignature,
+      landlordSignature: isInlineMedia(addendum.landlordSignature) ? undefined : addendum.landlordSignature,
+    })),
   };
 }
 

@@ -59,6 +59,8 @@ export interface ConditionReportRoom {
   items: RoomItem[];
   moveInCompleted: boolean;
   moveOutCompleted: boolean;
+  moveInSkipped?: boolean;
+  moveOutSkipped?: boolean;
 }
 
 export interface KeyControlItem {
@@ -102,6 +104,29 @@ export interface ConditionReportSignatures {
   landlordMoveIn?: string;
   tenantMoveOut?: string;
   landlordMoveOut?: string;
+  tenantMoveInDetails?: ConditionReportSignerDetails;
+  landlordMoveInDetails?: ConditionReportSignerDetails;
+  tenantMoveOutDetails?: ConditionReportSignerDetails;
+  landlordMoveOutDetails?: ConditionReportSignerDetails;
+}
+
+export interface ConditionReportSignerDetails {
+  signerName: string;
+  capacity: 'tenant' | 'landlord' | 'property_manager';
+  signedAt: string;
+  consented: true;
+}
+
+export interface ConditionReportAddendum {
+  id: string;
+  revision: number;
+  phase: 'move_in' | 'move_out';
+  description: string;
+  tenantSignature?: string;
+  landlordSignature?: string;
+  tenantDetails: ConditionReportSignerDetails;
+  landlordDetails: ConditionReportSignerDetails;
+  createdAt: string;
 }
 
 export interface ConditionReportAddress {
@@ -149,6 +174,7 @@ export interface ConditionReport {
   damageEndOfTenancy: DamageItem[];
   agreements: ConditionReportAgreements;
   signatures: ConditionReportSignatures;
+  addenda?: ConditionReportAddendum[];
   forwardingAddress: ConditionReportAddress;
   landlordEndOfTenancyAddress: ConditionReportAddress;
 }
