@@ -5,6 +5,7 @@ import {
   CheckCircle2, AlertCircle, CalendarDays, ArrowRight, ShieldAlert, ClipboardList 
 } from 'lucide-react';
 import { InspectionItem } from '../types';
+import { isUpcomingInspection } from '../inspectionSchedule';
 
 interface InspectionCalendarProps {
   inspections: InspectionItem[];
@@ -58,6 +59,7 @@ export default function InspectionCalendar({ inspections, onAddInspectionClick }
   // Get inspections for a given calendar day
   const getInspectionsForDay = (day: number, year: number, month: number): InspectionItem[] => {
     return inspections.filter(item => {
+      if (!isUpcomingInspection(item)) return false;
       const d = parseDate(item.date);
       if (!d) return false;
       return d.getFullYear() === year && d.getMonth() === month && d.getDate() === day;
@@ -83,6 +85,7 @@ export default function InspectionCalendar({ inspections, onAddInspectionClick }
   // Selected date inspections list
   const selectedDayInspections = selectedDate 
     ? inspections.filter(item => {
+        if (!isUpcomingInspection(item)) return false;
         const d = parseDate(item.date);
         if (!d) return false;
         return d.getFullYear() === selectedDate.getFullYear() && 
@@ -95,8 +98,7 @@ export default function InspectionCalendar({ inspections, onAddInspectionClick }
   const upcomingInspections = inspections
     .filter(item => {
       const d = parseDate(item.date);
-      // Scheduled or In-Progress inspections in current or future days
-      return item.status !== 'COMPLETED' && d !== null;
+      return isUpcomingInspection(item) && d !== null;
     })
     .sort((a, b) => {
       const dateA = parseDate(a.date)?.getTime() || 0;

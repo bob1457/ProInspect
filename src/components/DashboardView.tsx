@@ -9,6 +9,11 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { PersonalInfo, InspectionItem, Message, ActivityLogItem, ConditionReportAddendum } from '../types';
 import { initialInspections, getStandardRooms, createEmptyConditionReport } from '../data';
+import {
+  getInspectionHistoryLabel,
+  isHistoricalInspection,
+  isUpcomingInspection,
+} from '../inspectionSchedule';
 import * as api from '../api';
 import { persistInspectionCache } from '../inspectionCache';
 import {
@@ -96,6 +101,55 @@ function apiPropertyToInspectionItem(prop: api.ApiProperty, inspectorName: strin
     sqft: prop.sqft ?? undefined,
     description: prop.description ?? undefined,
   };
+}
+
+function InspectionHistoryPanel({
+  inspections,
+  onOpenInspection,
+}: {
+  inspections: InspectionItem[];
+  onOpenInspection: (inspection: InspectionItem) => void;
+}) {
+  const history = inspections.filter(isHistoricalInspection);
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+      <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-100">
+        <div className="flex items-center gap-2">
+          <FileText className="w-4 h-4 text-slate-400" />
+          <h3 className="font-extrabold text-slate-900 text-sm">Signed & Completed Report History</h3>
+        </div>
+        <span className="text-[10px] font-bold text-slate-500 bg-slate-50 border border-slate-150 px-2 py-0.5 rounded-lg">
+          {history.length} reports
+        </span>
+      </div>
+      <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
+        {history.length === 0 ? (
+          <p className="text-xs text-slate-400 font-medium text-center py-6">
+            No signed or completed reports yet.
+          </p>
+        ) : history.map(item => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onOpenInspection(item)}
+            className="w-full flex items-center justify-between gap-3 p-3 bg-slate-50/70 hover:bg-indigo-50 border border-slate-100 hover:border-indigo-100 rounded-xl text-left transition-colors cursor-pointer"
+          >
+            <span className="min-w-0">
+              <span className="block font-bold text-xs text-slate-900 truncate">{item.propertyName}</span>
+              <span className="block text-[10px] text-slate-500 truncate">{item.type} · {item.date}</span>
+              <span className="block text-[10px] font-semibold text-indigo-700 mt-1">
+                {getInspectionHistoryLabel(item)}
+              </span>
+            </span>
+            <span className="shrink-0 text-[10px] font-extrabold text-[#00288e] flex items-center gap-1">
+              View report <ArrowRight className="w-3 h-3" />
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 interface DashboardViewProps {
@@ -548,6 +602,7 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
       );
     });
 
+  const upcomingInspections = inspections.filter(isUpcomingInspection);
   const awaitingMoveOutCount = inspections.filter(item => item.conditionReport?.phase === 'MOVE_OUT').length;
 
   // Activity Log Search & Status Filter
@@ -1993,19 +2048,17 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                         <h3 className="font-extrabold text-slate-900 text-sm">Upcoming Appointments</h3>
                       </div>
                       <span className="text-[10px] font-bold text-slate-500 bg-slate-50 border border-slate-150 px-2 py-0.5 rounded-lg">
-                        {inspections.filter(item => item.status !== 'COMPLETED').length} scheduled
+                        {upcomingInspections.length} scheduled
                       </span>
                     </div>
 
                     <div className="space-y-3 max-h-[360px] overflow-y-auto pr-1">
-                      {inspections.filter(item => item.status !== 'COMPLETED').length === 0 ? (
+                      {upcomingInspections.length === 0 ? (
                         <div className="text-center py-8">
                           <p className="text-xs text-slate-400 font-medium">No upcoming inspections scheduled.</p>
                         </div>
                       ) : (
-                        inspections
-                          .filter(item => item.status !== 'COMPLETED')
-                          .map((item) => (
+                        upcomingInspections.map((item) => (
                             <div key={item.id} className="p-3 bg-slate-50/50 hover:bg-slate-50 border border-slate-100 rounded-xl transition-all relative group">
                               <div className="flex items-start justify-between gap-2 mb-1.5">
                                 <div>
@@ -2125,6 +2178,10 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                       )}
                     </div>
                   </div>
+                  <InspectionHistoryPanel
+                    inspections={inspections}
+                    onOpenInspection={setSelectedInspection}
+                  />
                 </div>
 
                 {/* RIGHT COLUMN (7 Columns): Full Interactive Calendar Component */}
@@ -3039,19 +3096,17 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                         <h3 className="font-extrabold text-slate-900 text-sm">Upcoming Appointments</h3>
                       </div>
                       <span className="text-[10px] font-bold text-slate-500 bg-slate-50 border border-slate-150 px-2 py-0.5 rounded-lg">
-                        {inspections.filter(item => item.status !== 'COMPLETED').length} scheduled
+                        {upcomingInspections.length} scheduled
                       </span>
                     </div>
 
                     <div className="space-y-3 max-h-[360px] overflow-y-auto pr-1">
-                      {inspections.filter(item => item.status !== 'COMPLETED').length === 0 ? (
+                      {upcomingInspections.length === 0 ? (
                         <div className="text-center py-8">
                           <p className="text-xs text-slate-400 font-medium">No upcoming inspections scheduled.</p>
                         </div>
                       ) : (
-                        inspections
-                          .filter(item => item.status !== 'COMPLETED')
-                          .map((item) => (
+                        upcomingInspections.map((item) => (
                             <div key={item.id} className="p-3 bg-slate-50/50 hover:bg-slate-50 border border-slate-100 rounded-xl transition-all relative group">
                               <div className="flex items-start justify-between gap-2 mb-1.5">
                                 <div>
@@ -3171,6 +3226,10 @@ export default function DashboardView({ profile, onUpdateProfile, onSignOut }: D
                       )}
                     </div>
                   </div>
+                  <InspectionHistoryPanel
+                    inspections={inspections}
+                    onOpenInspection={setSelectedInspection}
+                  />
                 </div>
 
                 {/* RIGHT COLUMN (7 Columns): Full Interactive Calendar Component */}
